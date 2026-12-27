@@ -30,6 +30,7 @@ const icons = {
   calendar:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18"/>',
   trend:'<path d="m3 17 6-6 4 4 8-10m-6 0h6v6"/>',
   plus:'<path d="M12 5v14M5 12h14"/>',
+  menu:'<path d="M3 6h18M3 12h18M3 18h18"/>',
   bar:'<path d="M2 12h4m12 0h4M6 7h3v10H6zm9 0h3v10h-3zM9 12h6"/>',
   layers:'<path d="m12 3 9 5-9 5-9-5 9-5zm-9 9 9 5 9-5m-18 4 9 5 9-5"/>',
   download:'<path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"/>',
@@ -73,6 +74,7 @@ function accountHtml(){
 }
 function refreshAccount(){
   const el=document.querySelector('#account');if(el)el.innerHTML=accountHtml();
+  const mobile=document.querySelector('#mobile-account');if(mobile)mobile.innerHTML=accountHtml();
 }
 function setSession(user,data,status,configured=true){
   session={user,status,configured};
@@ -129,10 +131,18 @@ function art(){return `<svg class="hero-art" viewBox="0 0 310 225" preserveAspec
   </g></svg>`;}
 function shell(){
   const title=navItems.find(n=>n[0]===page)[1];
+  const nav=()=>navItems.map(([id,label,ic])=>`<button data-page="${id}" class="${page===id?'active':''}" ${page===id?'aria-current="page"':''}>${icon(ic)}${label}</button>`).join('');
   document.querySelector('#app').innerHTML=`<div class="shell">
+    <header class="mobile-header"><div class="brandmark" aria-label="Тренинг">${icon('pulse',24)}</div>
+      <details class="mobile-menu"><summary>${icon('menu',20)}<span>Меню</span></summary>
+        <div class="mobile-menu-panel"><nav class="nav" aria-label="Разделы">${nav()}</nav>
+          <div class="mobile-account account" id="mobile-account">${accountHtml()}</div>
+        </div>
+      </details>
+    </header>
     <aside class="sidebar"><div class="brand"><div class="brandmark">${icon('pulse',26)}</div><div><strong>Тренинг</strong><small>Training journal</small></div></div>
       <div class="nav-label">Рабочее пространство</div>
-      <nav class="nav" aria-label="Разделы">${navItems.map(([id,label,ic])=>`<button data-page="${id}" class="${page===id?'active':''}" ${page===id?'aria-current="page"':''}>${icon(ic)}${label}</button>`).join('')}</nav>
+      <nav class="nav" aria-label="Разделы">${nav()}</nav>
       <div class="sidebar-foot"><b>Локальный журнал</b>${session.user?'Личные данные в Firebase.':'Демонстрационный режим.'}
         <div class="side-actions">${session.user&&legacyRecords().length?'<button data-action="legacy">Импорт из браузера</button>':''}<button data-action="export" title="Экспорт JSON">${icon('download',15)}</button><button data-action="import" title="Импорт JSON">${icon('upload',15)}</button></div>
       </div>
@@ -316,7 +326,10 @@ function validRecord(r){
     &&(r.date===null||typeof r.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(r.date));
 }
 document.addEventListener('click',e=>{
+  const menu=document.querySelector('.mobile-menu');
+  if(menu?.open&&!e.target.closest('.mobile-menu'))menu.open=false;
   const b=e.target.closest('button');if(!b)return;
+  if(b.closest('.mobile-menu')&&b.dataset.action)menu.open=false;
   if(b.dataset.workoutDay){chooseWorkout(b.dataset.workoutDay);return;}
   if(b.dataset.inline){editWorkoutMetric(b);return;}
   if(b.dataset.authMode){openAuth(b.dataset.authMode);return;}
@@ -349,6 +362,12 @@ document.addEventListener('click',e=>{
     case 'confirm':document.querySelector('#confirm-dialog').close();if(pendingConfirm){const f=pendingConfirm;pendingConfirm=null;f();}break;
     case 'export':exportData();break;
     case 'import':document.querySelector('#import-file').click();break;
+  }
+});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){
+    const menu=document.querySelector('.mobile-menu');
+    if(menu?.open){menu.open=false;menu.querySelector('summary')?.focus();}
   }
 });
 document.addEventListener('change',async e=>{
