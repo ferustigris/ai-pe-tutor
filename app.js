@@ -64,7 +64,7 @@ function accountHtml(){
   return `<div class="account-info"><b>${user?esc(user.displayName||user.email||'Личный журнал'):'Гостевой режим'}</b>
     <small role="status">${esc(session.status)}</small></div>
     ${user&&session.status.startsWith('Ошибка')?`<button class="ghost" data-action="retry">Повторить</button>`:''}
-    ${user?`<button class="ghost" data-action="signout">Выйти</button>`:`<button class="secondary" data-action="signin" ${session.configured?'':'disabled'}>Войти с Google</button>`}`;
+    ${user?`<button class="ghost" data-action="signout">Выйти</button>`:`<button class="secondary" data-action="signin" ${session.configured?'':'disabled'}>Войти</button>`}`;
 }
 function refreshAccount(){
   const el=document.querySelector('#account');if(el)el.innerHTML=accountHtml();
@@ -83,6 +83,20 @@ function receiveCloud(userId,data){
 }
 function cloudStatus(status,configured=session.configured){
   session.status=status;session.configured=configured;refreshAccount();
+}
+let authMode='login';
+function openAuth(mode='login'){
+  authMode=mode;
+  const dlg=document.querySelector('#auth-dialog');
+  const title={login:'Вход',register:'Регистрация',reset:'Восстановление пароля'}[mode];
+  dlg.innerHTML=`<div class="dialog-head"><h2>${title}</h2><button class="iconbtn" data-action="close-auth" aria-label="Закрыть">${icon('close',18)}</button></div>
+    <form id="auth-form"><label class="field">Email<input name="email" type="email" autocomplete="email" required></label>
+    ${mode==='reset'?'':`<label class="field">Пароль<input name="password" type="password" autocomplete="${mode==='register'?'new-password':'current-password'}" minlength="6" required></label>`}
+    <p id="auth-error" class="hint" role="status"></p><div class="dialog-actions"><button class="secondary" type="submit">${mode==='login'?'Войти':mode==='register'?'Создать аккаунт':'Отправить письмо'}</button></div></form>
+    <div class="auth-links">${mode!=='login'?'<button class="linkbtn" data-auth-mode="login">Ко входу</button>':''}
+    ${mode!=='register'?'<button class="linkbtn" data-auth-mode="register">Регистрация</button>':''}
+    ${mode==='login'?'<button class="linkbtn" data-auth-mode="reset">Забыли пароль?</button>':''}</div>`;
+  if(!dlg.open)dlg.showModal();
 }
 function toast(message){document.querySelector('.toast')?.remove();const el=document.createElement('div');el.className='toast';el.setAttribute('role','status');el.textContent=message;document.body.append(el);setTimeout(()=>el.remove(),2800);}
 function ordered(id){return records.filter(r=>!id||r.exercise===id).slice().sort((a,b)=>(a.date||'').localeCompare(b.date||'')||(!a.date&&!b.date?(a.sequence??0)-(b.sequence??0):0));}
@@ -239,11 +253,13 @@ function validRecord(r){
 }
 document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.authMode){openAuth(b.dataset.authMode);return;}
   if(b.dataset.page){page=b.dataset.page;shell();window.scrollTo(0,0);return;}
   if(b.dataset.edit){openEntry(b.dataset.edit);return;}
   if(b.dataset.delete){const id=b.dataset.delete;confirmAction('Удалить эту запись из журнала?',()=>{records=records.filter(r=>r.id!==id);save();renderContent();toast('Запись удалена');});return;}
   switch(b.dataset.action){
     case 'signin':window.journalAuth?.signIn();break;
+    case 'close-auth':document.querySelector('#auth-dialog').close();break;
     case 'signout':window.journalAuth?.signOut();break;
     case 'retry':window.journalAuth?.retry();break;
     case 'legacy':{
@@ -278,6 +294,16 @@ document.addEventListener('change',async e=>{
   }
 });
 document.addEventListener('submit',e=>{
+  if(e.target.id==='auth-form'){
+    e.preventDefault();
+    const form=e.target, f=new FormData(form), button=form.querySelector('button[type="submit"]'), mode=authMode;
+    button.disabled=true;
+    window.journalAuth.authenticate(mode,String(f.get('email')),String(f.get('password')||'')).then(result=>{
+      if(result.ok && mode!=='reset')document.querySelector('#auth-dialog').close();
+      else document.querySelector('#auth-error').textContent=result.message;
+    }).finally(()=>{button.disabled=false;});
+    return;
+  }
   if(e.target.id!=='entry-form')return;e.preventDefault();
   const f=new FormData(e.target), reps=String(f.get('reps')).split(/[,;–\-\s]+/).filter(Boolean).map(Number);
   const old=records.find(r=>r.id===editing);
@@ -291,5 +317,5 @@ document.addEventListener('submit',e=>{
 function validPlan(p){
   return p && ['monday','friday'].every(d=>Array.isArray(p[d])&&p[d].length<=20&&p[d].every(a=>Array.isArray(a)&&a.length===4&&!!ex(a[0])&&Number.isFinite(a[1])&&a[1]>=0&&a[1]<=2000&&Number.isInteger(a[2])&&a[2]>0&&a[2]<=30&&Number.isInteger(a[3])&&a[3]>0&&a[3]<=1000));
 }
-window.journalApp={setSession,receiveCloud,cloudStatus,validRecord,validPlan,toast,getData:()=>({records:structuredClone(records),plan:structuredClone(plan)})};
+window.journalApp={setSession,receiveCloud,cloudStatus,openAuth,validRecord,validPlan,toast,getData:()=>({records:structuredClone(records),plan:structuredClone(plan)})};
 shell();

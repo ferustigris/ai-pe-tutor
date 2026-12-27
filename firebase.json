@@ -17,6 +17,15 @@
     },
     "ui": {
       "enabled": false
+    },
+    "auth": {
+      "host": "127.0.0.1",
+      "port": 18745
+    }
+  },
+  "auth": {
+    "providers": {
+      "emailPassword": true
     }
   }
 }

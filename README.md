@@ -5,7 +5,7 @@
 ## Режимы
 
 - Гость видит вымышленные примеры. Изменения демо живут до перезагрузки.
-- После входа через Google записи и план хранятся в Cloud Firestore под UID пользователя.
+- После входа по email и паролю записи и план хранятся в Cloud Firestore под UID пользователя.
 - Правила Firestore разрешают доступ только владельцу его данных.
 - Журнал, графики, фильтры по упражнениям и дням, импорт и экспорт JSON доступны в приложении.
 - Ошибки синхронизации отображаются в шапке. Повторить сохранение можно кнопкой «Повторить».
@@ -26,7 +26,7 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory dist
 ## Настройка Firebase
 
 1. Создайте или выберите Firebase-проект и зарегистрируйте веб-приложение.
-2. В Authentication включите провайдер Google и настройте разрешённые домены.
+2. Включите Email/Password в Authentication через конфигурацию `firebase.json`.
 3. Создайте базу Cloud Firestore в рабочем режиме. Правила из `firestore.rules` нужно развернуть до использования журнала.
 4. Войдите в Firebase CLI и укажите ID проекта.
 
@@ -34,7 +34,7 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory dist
 firebase login
 npm test
 npm run build
-firebase deploy --only hosting,firestore:rules --project PROJECT_ID
+firebase deploy --only hosting,firestore:rules,auth --project PROJECT_ID
 ```
 
 На Firebase Hosting приложение получает конфигурацию через `/__/firebase/init.json`. Для повторных публикаций можно привязать проект командой `firebase use --add` и выполнить `npm run deploy`.
@@ -54,3 +54,5 @@ npm run test:rules
 ```
 
 Тесты проверяют доступ владельца, запрет доступа гостям и другим пользователям, а также проверку записей и плана.
+
+Для проверки регистрации и изоляции данных через эмуляторы выполните `npm run test:integration`.

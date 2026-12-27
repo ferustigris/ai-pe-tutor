@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signInWithRedirect, getRedirectResult, signOut } from 'firebase/auth';
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut } from 'firebase/auth';
 import { getFirestore, collection, doc, getDocsFromServer, getDocFromServer, onSnapshot, writeBatch } from 'firebase/firestore';
 
 const appUI = window.journalApp;
@@ -128,14 +128,31 @@ function save(data) {
 }
 async function login() {
   if (!auth) return;
+  if (auth.currentUser) { await loadUser(auth.currentUser); return; }
+  appUI.openAuth();
+}
+async function authenticate(mode,email,password) {
+  if (!auth) return {ok:false,message:'Firebase недоступен.'};
   try {
-    if (auth.currentUser) { await loadUser(auth.currentUser); return; }
-    const provider = new GoogleAuthProvider();
-    if (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) await signInWithRedirect(auth, provider);
-    else await signInWithPopup(auth, provider);
+    if (mode === 'reset') {
+      await sendPasswordResetEmail(auth,email);
+      return {ok:true,message:'Если аккаунт существует, письмо для восстановления отправлено.'};
+    }
+    if (mode === 'register') await createUserWithEmailAndPassword(auth,email,password);
+    else await signInWithEmailAndPassword(auth,email,password);
+    return {ok:true,message:''};
   } catch (error) {
-    appUI.cloudStatus(message(error), true);
-    appUI.toast(message(error));
+    const code=error?.code||'';
+    const messages={
+      'auth/invalid-credential':'Неверный email или пароль.',
+      'auth/wrong-password':'Неверный email или пароль.',
+      'auth/user-not-found':'Неверный email или пароль.',
+      'auth/email-already-in-use':'Этот email уже используется.',
+      'auth/weak-password':'Пароль не соответствует требованиям.',
+      'auth/invalid-email':'Проверьте email.',
+      'auth/too-many-requests':'Слишком много попыток. Попробуйте позже.'
+    };
+    return {ok:false,message:messages[code]||message(error)};
   }
 }
 async function logout() {
@@ -146,7 +163,7 @@ async function logout() {
   }
   try { await signOut(auth); } catch (error) { appUI.toast(message(error)); }
 }
-window.journalAuth = {signIn:login, signOut:logout, save, retry:()=>save(appUI.getData())};
+window.journalAuth = {signIn:login, signOut:logout, authenticate, save, retry:()=>save(appUI.getData())};
 async function init() {
   let config = null;
   for (const url of ['/firebase-web-config.json','/__/firebase/init.json']) {
@@ -164,7 +181,6 @@ async function init() {
     db = getFirestore(app);
     auth.languageCode = 'ru';
     appUI.cloudStatus('Проверка входа…', true);
-    getRedirectResult(auth).catch(error => appUI.toast(message(error)));
     onAuthStateChanged(auth, loadUser, error => appUI.cloudStatus(message(error), true));
   } catch (error) {appUI.cloudStatus(message(error), false);}
 }

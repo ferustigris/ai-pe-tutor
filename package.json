@@ -5,8 +5,9 @@
   "scripts": {
     "build": "node scripts/build.js",
     "test": "node --test tests/*.test.js",
-    "deploy": "npm run test && npm run build && firebase deploy --only hosting,firestore:rules",
-    "test:rules": "firebase emulators:exec --only firestore --project demo-training-journal 'node --test tests/firestore.rules.integration.js'"
+    "deploy": "npm run test && npm run build && firebase deploy --only hosting,firestore:rules,auth",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-training-journal 'node --test tests/firestore.rules.integration.js'",
+    "test:integration": "firebase emulators:exec --only auth,firestore --project demo-training-journal 'node --test tests/auth.integration.js'"
   },
   "engines": {
     "node": ">=24.12.0"
