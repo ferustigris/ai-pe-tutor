@@ -1,0 +1,32 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function owner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+    function validRecord(id) {
+      let d = request.resource.data;
+      return id.matches('^[A-Za-z0-9_-]{1,128}$')
+        && d.keys().hasOnly(['id','exercise','day','weight','reps','date','note','source','sequence','setWeights'])
+        && d.id == id
+        && d.exercise in ['bench','pull','row','incline','curl','triceps','fly']
+        && d.day in ['monday','friday','other']
+        && d.weight is number && d.weight >= 0 && d.weight <= 2000
+        && d.reps is list && d.reps.size() > 0 && d.reps.size() <= 30
+        && (d.date == null || (d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')))
+        && d.get('note', '') is string && d.get('note', '').size() <= 4000
+        && (!('setWeights' in d) || (d.setWeights is list && d.setWeights.size() == d.reps.size()));
+    }
+    match /users/{uid}/records/{id} {
+      allow read, delete: if owner(uid);
+      allow create, update: if owner(uid) && validRecord(id);
+    }
+    match /users/{uid}/settings/plan {
+      allow read, delete: if owner(uid);
+      allow create, update: if owner(uid)
+        && request.resource.data.keys().hasOnly(['value'])
+        && request.resource.data.value is string
+        && request.resource.data.value.size() <= 20000;
+    }
+  }
+}

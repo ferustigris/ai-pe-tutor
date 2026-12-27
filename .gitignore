@@ -1,0 +1,14 @@
+dist/
+.firebase/
+firebase-debug.log*
+*.local
+.env
+node_modules/
+.DS_Store
+
+private-history.json
+firebase-web-config.json
+
+cloud.bundle.js
+
+*-debug.log

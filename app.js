@@ -1,0 +1,295 @@
+'use strict';
+
+const exercises = [
+  {id:'bench', name:'Жим лёжа', es:'Press de banca', group:'Грудь', unit:'кг'},
+  {id:'pull', name:'Подтягивания', es:'Dominadas', group:'Спина', unit:'свой вес'},
+  {id:'row', name:'Тяга сидя в блоке', es:'Remo sentado en polea', group:'Спина', unit:'кг'},
+  {id:'incline', name:'Наклонный жим штанги', es:'Press inclinado con barra · 45°', group:'Грудь', unit:'кг'},
+  {id:'curl', name:'Сгибания на бицепс', es:'Curl de bíceps con mancuernas', group:'Бицепс', unit:'кг / рука'},
+  {id:'triceps', name:'Разгибания на трицепс', es:'Extensión de tríceps en polea', group:'Трицепс', unit:'кг'},
+  {id:'fly', name:'Сведения в тренажёре', es:'Aperturas en máquina', group:'Грудь', unit:'кг'}
+];
+// Fictional examples are safe to publish. Personal records are never bundled.
+const defaultPlan = {
+  monday: [['bench',20,3,8],['pull',0,3,5],['row',15,3,10],['incline',15,3,8],['curl',5,2,10],['triceps',10,2,10]],
+  friday: [['bench',15,3,10],['pull',0,3,5],['row',12,3,12],['incline',12,3,10],['fly',10,2,12],['curl',4,2,12],['triceps',8,2,12]]
+};
+const initial = [
+  {id:'demo-1',exercise:'bench',day:'monday',weight:20,reps:[8,8,7],date:'2025-01-06',note:'Пример записи.',source:'demo'},
+  {id:'demo-2',exercise:'bench',day:'monday',weight:20,reps:[8,8,8],date:'2025-01-13',note:'Пример записи.',source:'demo'},
+  {id:'demo-3',exercise:'pull',day:'monday',weight:0,reps:[5,4,4],date:'2025-01-06',note:'Пример записи.',source:'demo'},
+  {id:'demo-4',exercise:'pull',day:'monday',weight:0,reps:[5,5,5],date:'2025-01-13',note:'Пример записи.',source:'demo'},
+  {id:'demo-5',exercise:'row',day:'friday',weight:12,reps:[12,12,12],date:'2025-01-17',note:'Пример записи.',source:'demo'}
+];
+let plan=structuredClone(defaultPlan);
+const references = ['План содержит ориентиры. Подбирайте нагрузку по технике и самочувствию.'];
+const icons = {
+  pulse:'<path d="M2 12h5l3-7 4 14 3-7h5"/>',
+  grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  log:'<path d="M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8 8h8M8 12h8M8 16h5"/>',
+  calendar:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18"/>',
+  trend:'<path d="m3 17 6-6 4 4 8-10m-6 0h6v6"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>',
+  bar:'<path d="M2 12h4m12 0h4M6 7h3v10H6zm9 0h3v10h-3zM9 12h6"/>',
+  layers:'<path d="m12 3 9 5-9 5-9-5 9-5zm-9 9 9 5 9-5m-18 4 9 5 9-5"/>',
+  download:'<path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"/>',
+  upload:'<path d="M12 16V4m-5 5 5-5 5 5M4 17v4h16v-4"/>',
+  edit:'<path d="m4 16 12-12 4 4L8 20H4v-4zM13 7l4 4"/>',
+  trash:'<path d="M4 7h16M9 7V4h6v3m-9 0 1 14h10l1-14M10 10v8m4-8v8"/>',
+  close:'<path d="m6 6 12 12M18 6 6 18"/>'
+};
+function icon(name,size=20){return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]||''}</svg>`;}
+const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ex = id => exercises.find(e=>e.id===id);
+const fmt = n => Number(n).toLocaleString('ru-RU',{maximumFractionDigits:2});
+const dayName = d => ({monday:'Понедельник',friday:'Пятница',other:'Другой день'}[d]||'Другой день');
+const weightText = (id,w) => id==='pull' ? (w ? 'вес тела + '+fmt(w)+' кг' : 'вес тела') : fmt(w)+' кг';
+const total = r => r.reps.reduce((a,b)=>a+b,0);
+let records=structuredClone(initial);
+let session={user:null,status:'Демо',configured:false};
+let page='overview', selected='pull', filter='all', metric='reps', progressDay='all', editing=null, pendingConfirm=null;
+const storageKey='training-journal-v1';
+function legacyRecords(){
+  try {const value=JSON.parse(localStorage.getItem(storageKey)||'null');return Array.isArray(value)?value.filter(validRecord):[];} catch{return [];}
+}
+const navItems=[['overview','Обзор','grid'],['log','Журнал','log'],['plan','План','calendar'],['progress','Прогресс','trend']];
+function save(){
+  if(!session.user)return true;
+  if(!window.journalAuth){toast('Синхронизация недоступна');return false;}
+  window.journalAuth.save({records:structuredClone(records),plan:structuredClone(plan)});
+  return true;
+}
+function accountHtml(){
+  const user=session.user;
+  return `<div class="account-info"><b>${user?esc(user.displayName||user.email||'Личный журнал'):'Гостевой режим'}</b>
+    <small role="status">${esc(session.status)}</small></div>
+    ${user&&session.status.startsWith('Ошибка')?`<button class="ghost" data-action="retry">Повторить</button>`:''}
+    ${user?`<button class="ghost" data-action="signout">Выйти</button>`:`<button class="secondary" data-action="signin" ${session.configured?'':'disabled'}>Войти с Google</button>`}`;
+}
+function refreshAccount(){
+  const el=document.querySelector('#account');if(el)el.innerHTML=accountHtml();
+}
+function setSession(user,data,status,configured=true){
+  session={user,status,configured};
+  records=structuredClone(user?(data?.records||[]):initial);
+  plan=structuredClone(user?(data?.plan||defaultPlan):defaultPlan);
+  document.querySelector('#entry-dialog')?.close();
+  document.querySelector('#confirm-dialog')?.close();
+  shell();
+}
+function receiveCloud(userId,data){
+  if(session.user?.uid!==userId)return;
+  records=structuredClone(data.records);plan=structuredClone(data.plan||defaultPlan);renderContent();
+}
+function cloudStatus(status,configured=session.configured){
+  session.status=status;session.configured=configured;refreshAccount();
+}
+function toast(message){document.querySelector('.toast')?.remove();const el=document.createElement('div');el.className='toast';el.setAttribute('role','status');el.textContent=message;document.body.append(el);setTimeout(()=>el.remove(),2800);}
+function ordered(id){return records.filter(r=>!id||r.exercise===id).slice().sort((a,b)=>(a.date||'').localeCompare(b.date||'')||(!a.date&&!b.date?(a.sequence??0)-(b.sequence??0):0));}
+function last(id){return ordered(id).at(-1);}
+function dateLabel(date){return date ? new Date(date+'T12:00:00').toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'}) : 'Из истории · дата неизвестна';}
+function recordWeight(r){return r.setWeights ? r.setWeights.map(w=>fmt(w)).join(' / ')+' кг' : weightText(r.exercise,r.weight);}
+function volume(r){return r.reps.reduce((sum,n,i)=>sum+n*(r.setWeights?.[i]??r.weight),0);}
+function art(){return `<svg class="hero-art" viewBox="0 0 310 225" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  <defs><pattern id="dots" width="13" height="13" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#71815d"/></pattern></defs>
+  <rect width="310" height="225" fill="url(#dots)" opacity=".42"/>
+  <g transform="translate(165 113) rotate(-23)" fill="none" stroke="#d7f45a">
+    <g opacity=".35" stroke-width="1"><ellipse rx="108" ry="99"/><ellipse rx="119" ry="110"/><ellipse rx="132" ry="123"/></g>
+    <path d="M-145 -9h290v18h-290z" fill="#344238" stroke-width="2"/>
+    <g fill="#28352b" stroke-width="2">
+      <rect x="-92" y="-36" width="15" height="72" rx="5"/><rect x="-77" y="-53" width="18" height="106" rx="6"/><rect x="-59" y="-65" width="19" height="130" rx="7"/>
+      <rect x="40" y="-65" width="19" height="130" rx="7"/><rect x="59" y="-53" width="18" height="106" rx="6"/><rect x="77" y="-36" width="15" height="72" rx="5"/>
+    </g>
+    <path d="M-50 -54v108M50 -54v108M-68 -42v84M68 -42v84" stroke-width="1" opacity=".65"/>
+  </g></svg>`;}
+function shell(){
+  const title=navItems.find(n=>n[0]===page)[1];
+  document.querySelector('#app').innerHTML=`<div class="shell">
+    <aside class="sidebar"><div class="brand"><div class="brandmark">${icon('pulse',26)}</div><div><strong>Тренинг</strong><small>Training journal</small></div></div>
+      <div class="nav-label">Рабочее пространство</div>
+      <nav class="nav" aria-label="Разделы">${navItems.map(([id,label,ic])=>`<button data-page="${id}" class="${page===id?'active':''}" ${page===id?'aria-current="page"':''}>${icon(ic)}${label}</button>`).join('')}</nav>
+      <div class="sidebar-foot"><b>Локальный журнал</b>${session.user?'Личные данные в Firebase.':'Демонстрационный режим.'}
+        <div class="side-actions">${session.user&&legacyRecords().length?'<button data-action="legacy">Импорт из браузера</button>':''}<button data-action="export" title="Экспорт JSON">${icon('download',15)}</button><button data-action="import" title="Импорт JSON">${icon('upload',15)}</button></div>
+      </div>
+    </aside>
+    <main class="main"><header class="topbar"><div class="crumb">Журнал <span> / </span><strong>${title}</strong></div>
+      <div class="header-actions"><div id="account" class="account">${accountHtml()}</div><button class="primary" data-action="add">${icon('plus',18)} Добавить запись</button></div></header>
+      <div class="content">${session.user?'':'<div class="demo-banner">Демо · вымышленные данные. Изменения гостя сохраняются только до перезагрузки. Войдите для личного журнала.</div>'}<div id="content"></div></div></main></div>
+    <input type="file" id="import-file" accept=".json,application/json" hidden>`;
+  renderContent();
+}
+function stat(label,value,note,ic){return `<div class="stat"><div class="stat-label">${icon(ic,16)}${label}</div><div class="stat-value">${value}</div><div class="stat-note">${note}</div></div>`;}
+function exerciseSelect(id,attr='data-exercise'){return `<select class="select" ${attr} aria-label="Упражнение">${exercises.map(e=>`<option value="${e.id}" ${id===e.id?'selected':''}>${e.name}</option>`).join('')}</select>`;}
+function chart(){
+  const all=ordered(selected), items=all.slice(-2);
+  if(!items.length)return '<div class="empty">Добавьте первую запись для этого упражнения.</div>';
+  const maxSets=Math.max(...items.map(r=>r.reps.length));
+  const max=Math.max(5,Math.ceil(Math.max(...items.flatMap(r=>r.reps))/5)*5);
+  const x0=35, width=455, base=170, height=135, slot=width/maxSets;
+  const colors=['#aebdac','#638044'];
+  let s='';
+  for(let i=0;i<=4;i++){const y=base-height*i/4;s+=`<line x1="${x0}" y1="${y}" x2="490" y2="${y}" stroke="#e0e5dc" stroke-dasharray="${i?'4 4':'0'}"/><text x="26" y="${y+4}" text-anchor="end" fill="#66716c" font-size="11">${fmt(max*i/4)}</text>`;}
+  for(let j=0;j<maxSets;j++){
+    const bw=Math.max(2,Math.min(34,(slot*.75-4*(items.length-1))/items.length)), group=bw*items.length+4*(items.length-1), cx=x0+slot*(j+.5);
+    items.forEach((r,k)=>{if(r.reps[j]==null)return;const h=r.reps[j]/max*height;const x=cx-group/2+k*(bw+4);s+=`<rect x="${x}" y="${base-h}" width="${bw}" height="${h}" rx="4" fill="${colors[2-items.length+k]}"/><text x="${x+bw/2}" y="${base-h-5}" text-anchor="middle" fill="#334135" font-size="11" font-weight="600">${r.reps[j]}</text>`;});
+    s+=`<text x="${cx}" y="191" text-anchor="middle" fill="#66716c" font-size="11">№ ${j+1}</text>`;
+  }
+  const legend=items.map((r,k)=>`<span><i class="dot" style="background:${colors[2-items.length+k]}"></i>${k===items.length-1?'Последняя':'Предыдущая'} · ${recordWeight(r)}</span>`).join('');
+  return `<div class="chart"><svg viewBox="0 0 500 202" role="img" aria-label="Повторения по подходам в двух последних записях">${s}</svg></div><div class="legend">${legend}</div>`;
+}
+function chartPanel(){return `<section class="panel"><div class="panel-head"><div><h2>Динамика подходов</h2><p class="sub">Повторения в последних записях</p></div>${exerciseSelect(selected)}</div><div id="chart-body">${chart()}</div></section>`;}
+function nextPanel(){
+  const picks=plan.monday.slice(0,4).map(([id,w,n,r])=>[id,weightText(id,w)+' · цель '+n+'×'+r]);
+  return `<section class="panel"><div class="panel-head"><div><h2>Следующие цели</h2><p class="sub">Понедельник · из плана</p></div></div><div class="next-list">${picks.map(([id,n])=>`<div class="next-item"><div><b>${ex(id).name}</b><small>${n}</small></div><span class="pill">План</span></div>`).join('')}</div><button class="linkbtn" data-page="plan">Весь план →</button></section>`;
+}
+function overview(){
+  const count=new Set(records.map(r=>r.exercise)).size;
+  return `<section class="hero"><div class="hero-copy"><div class="eyebrow">Силовые тренировки</div><h1>Сила и объём</h1><p>Два тренировочных дня в неделю. Отслеживайте рабочие веса, повторения и восстановление.</p></div>${art()}</section>
+    <div class="section-title"><div><h2>Сводка</h2><p class="sub">Ваш текущий журнал</p></div></div>
+    <div class="cards">${stat('Дней по плану','2','Пн и Пт','calendar')}${stat('Записей',records.length,'Включая историю','log')}${stat('Упражнений',count,'С записями','layers')}</div>
+    <div class="dashboard-grid">${chartPanel()}${nextPanel()}</div>
+    <p class="footnote">Цели плана учитываются отдельно от выполненной работы.</p>`;
+}
+function planPage(){
+  return `<div class="page-head"><div class="eyebrow">Программа</div><h1>План тренировок</h1><p class="sub">Рабочие ориентиры из последней версии программы.</p></div>
+  <div class="days">${['monday','friday'].map(d=>`<section class="day-card"><div class="eyebrow">${d==='monday'?'Сила и прогресс':'Объём и гипертрофия'}</div><h3>${dayName(d)}</h3>
+  ${plan[d].map(([id,w,n,r])=>`<div class="plan-row"><div><b>${ex(id).name}</b><small>${ex(id).es}</small></div><div class="plan-numbers">${n}×${r}<small>${weightText(id,w)}</small></div></div>`).join('')}
+  <button class="secondary" data-action="add" data-day="${d}" style="margin-top:14px;width:100%">Записать тренировку</button></section>`).join('')}</div>
+  <div class="notice">Плановые веса и повторы могут отличаться от факта. При дискомфорте в спине прекратите тягу и разберитесь с причиной. Для прогрессии сначала закрепите повторы с комфортной техникой.</div>
+  <p class="footnote">${references.map(esc).join(' ')}</p>`;
+}
+function logPage(){
+  const list=ordered().reverse().filter(r=>filter==='all'||r.exercise===filter);
+  return `<div class="page-head"><div class="eyebrow">Записи</div><h1>Журнал</h1><p class="sub">Фактические подходы и заметки.</p></div>
+    <div class="filters"><select class="select" data-filter aria-label="Фильтр по упражнению"><option value="all">Все упражнения</option>${exercises.map(e=>`<option value="${e.id}" ${filter===e.id?'selected':''}>${e.name}</option>`).join('')}</select></div>
+    <div class="log-list">${list.length?list.map(r=>`<article class="log-row"><div><b>${ex(r.exercise)?.name||''} · ${recordWeight(r)}</b>
+    <small>${dateLabel(r.date)} · ${dayName(r.day)} · ${r.source==='history'?'История':'Запись'}</small>
+    <small>Подходы: ${r.reps.join(' – ')} · всего ${total(r)} повт.</small>${r.note?`<small>${esc(r.note)}</small>`:''}</div>
+    <div class="actions"><button class="iconbtn" data-edit="${esc(r.id)}" aria-label="Редактировать">${icon('edit',17)}</button><button class="iconbtn" data-delete="${esc(r.id)}" aria-label="Удалить">${icon('trash',17)}</button></div></article>`).join(''):'<div class="empty">Записей пока нет.</div>'}</div>
+    <div class="side-actions">${session.user&&legacyRecords().length?'<button class="ghost" data-action="legacy">Импорт из браузера</button>':''}<button class="ghost" data-action="export">Экспорт JSON</button><button class="ghost" data-action="import">Импорт JSON</button></div>`;
+}
+function trendChart(all){
+  if(!all.length)return '<div class="empty">Добавьте запись для построения графика.</div>';
+  const value=r=>metric==='weight'?(r.setWeights?.at(-1)??r.weight):metric==='volume'?volume(r):total(r);
+  const vals=all.map(value), hi=Math.max(1,...vals), lo=Math.min(...vals);
+  const span=Math.max(hi-lo,hi*.15,1), floor=Math.max(0,lo-span*.2), ceiling=hi+span*.2;
+  const x=i=>all.length===1?260:46+i*440/(all.length-1);
+  const y=v=>164-(v-floor)/(ceiling-floor)*132;
+  let grid='';
+  for(let i=0;i<=4;i++){const v=floor+(ceiling-floor)*i/4, yy=y(v);
+    grid+=`<line x1="46" y1="${yy}" x2="486" y2="${yy}" stroke="#e0e5dc" stroke-dasharray="4 4"/><text x="38" y="${yy+4}" text-anchor="end" fill="#66716c" font-size="10">${fmt(v)}</text>`;}
+  const points=vals.map((v,i)=>`${x(i)},${y(v)}`).join(' ');
+  const dots=vals.map((v,i)=>`<circle cx="${x(i)}" cy="${y(v)}" r="4.5" fill="#638044" stroke="white" stroke-width="1.5"/>${all.length<=12?`<text x="${x(i)}" y="${y(v)-9}" text-anchor="middle" fill="#334135" font-size="11">${fmt(v)}</text>`:''}`).join('');
+  const unit=metric==='weight'?'кг':metric==='volume'?'кг·повт.':'повт.';
+  const delta=vals.length>1?vals.at(-1)-vals.at(-2):null;
+  return `<div class="chart"><svg viewBox="0 0 510 196" role="img" aria-label="Динамика показателя по записям">${grid}
+    ${all.length>1?`<polyline points="${points}" fill="none" stroke="#638044" stroke-width="2.5" stroke-linejoin="round"/>`:''}${dots}
+    <text x="46" y="188" fill="#66716c" font-size="11">Первая запись</text><text x="486" y="188" text-anchor="end" fill="#66716c" font-size="11">Последняя</text></svg></div>
+    <div class="legend"><span>Последнее значение · ${fmt(vals.at(-1))} ${unit}</span><span>${delta===null?'Нужна ещё одна запись для сравнения':'Изменение к прошлой записи · '+(delta>0?'+':'')+fmt(delta)+' '+unit}</span></div>`;
+}
+function progressPage(){
+  const all=ordered(selected).filter(r=>progressDay==='all'||r.day===progressDay);
+  return `<div class="page-head"><div class="eyebrow">Аналитика</div><h1>Прогресс</h1><p class="sub">Сравнение фактических результатов по упражнению.</p></div>
+    <section class="panel"><div class="panel-head"><div><h2>Динамика результатов</h2><p class="sub">По порядку записей</p></div>${exerciseSelect(selected)}</div>
+    <div class="filters" style="margin:15px 0 0"><select class="select" data-progress-day aria-label="День тренировок">
+    ${[['all','Все дни'],['monday','Понедельник'],['friday','Пятница'],['other','Другой день']].map(([v,n])=>`<option value="${v}" ${progressDay===v?'selected':''}>${n}</option>`).join('')}</select>
+    <select class="select" data-metric aria-label="Показатель">
+    ${[['reps','Повторения'],['weight','Вес'],['volume','Объём нагрузки']].map(([v,n])=>`<option value="${v}" ${metric===v?'selected':''}>${n}</option>`).join('')}</select></div>
+    ${trendChart(all)}${metric==='volume'&&selected==='pull'?'<p class="footnote">Для подтягиваний объём учитывает только дополнительный вес.</p>':''}</section>
+    <section class="panel" style="margin-top:16px"><h2>История результатов</h2>
+    ${all.length?all.map(r=>`<div class="plan-row"><div><b>${dateLabel(r.date)}</b><small>${dayName(r.day)} · ${recordWeight(r)}</small></div><div class="plan-numbers">${r.reps.join(' – ')}<small>${total(r)} повторений</small></div></div>`).join(''):'<div class="empty">Нет записей.</div>'}
+    </section><p class="footnote">Сравнивайте одинаковые упражнения, веса и число подходов. Большее число повторений само по себе не означает рост силы.</p>`;
+}
+function renderContent(){document.querySelector('#content').innerHTML=({overview,log:logPage,plan:planPage,progress:progressPage}[page])();}
+function today(){const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');}
+function openEntry(id=null,day='monday'){
+  editing=id;
+  const old=records.find(r=>r.id===id);
+  const exercise=old?.exercise||((page==='overview'||page==='progress')?selected:'bench');
+  const d=old?.day||day, p=plan[d]?.find(a=>a[0]===exercise);
+  const dlg=document.querySelector('#entry-dialog');
+  dlg.innerHTML=`<div class="dialog-head"><h2>${old?'Редактировать запись':'Новая запись'}</h2><button class="iconbtn" data-action="close-entry" aria-label="Закрыть">${icon('close',18)}</button></div>
+  <form id="entry-form">
+    <label class="field">Упражнение${exerciseSelect(exercise,'name="exercise"')}</label>
+    <div class="form-grid"><label class="field">День<select name="day" class="select">${['monday','friday','other'].map(v=>`<option value="${v}" ${v===d?'selected':''}>${dayName(v)}</option>`).join('')}</select></label>
+    <label class="field">Дата<input type="date" name="date" value="${old ? old.date||'' : today()}" ${old?.source==='history'?'':'required'}></label></div>
+    <label class="field">Вес, кг<input name="weight" type="number" min="0" max="2000" step="0.1" required value="${old?.weight??p?.[1]??0}"><span class="hint">Для подтягиваний укажите дополнительный вес, 0 — свой вес.</span></label>
+    <label class="field">Вес по подходам (необязательно)<input name="setWeights" value="${esc(old?.setWeights?.join('; ')||'')}" placeholder="27; 23; 23"><span class="hint">Если вес менялся, перечислите его через точку с запятой.</span></label>
+    <label class="field">Повторы по подходам<input name="reps" required value="${esc(old?.reps.join(', ')|| (p?Array(p[2]).fill(p[3]).join(', '):''))}" placeholder="8, 8, 7"><span class="hint">Введите фактические повторы через запятую.</span></label>
+    <label class="field">Заметка<textarea name="note" rows="2" maxlength="4000" placeholder="Техника, самочувствие, запас повторов">${esc(old?.note||'')}</textarea></label>
+    <div class="dialog-actions"><button type="button" class="ghost" data-action="close-entry">Отмена</button><button class="secondary" type="submit">Сохранить</button></div>
+  </form>`;
+  dlg.showModal();
+}
+function confirmAction(message,fn){
+  pendingConfirm=fn;const dlg=document.querySelector('#confirm-dialog');
+  dlg.innerHTML=`<h2>Подтверждение</h2><p class="sub" style="margin:12px 0">${esc(message)}</p><div class="dialog-actions"><button class="ghost" data-action="cancel-confirm">Отмена</button><button class="secondary" data-action="confirm">Подтвердить</button></div>`;dlg.showModal();
+}
+function exportData(){
+  const blob=new Blob([JSON.stringify({version:1,records,plan},null,2)],{type:'application/json'});
+  const url=URL.createObjectURL(blob), a=document.createElement('a');a.href=url;a.download='training-journal-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+function validRecord(r){
+  return !!r&&typeof r.id==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(r.id)&&!!ex(r.exercise)
+    &&['monday','friday','other'].includes(r.day)&&Number.isFinite(r.weight)&&r.weight>=0&&r.weight<=2000
+    &&Array.isArray(r.reps)&&r.reps.length>0&&r.reps.length<=30&&r.reps.every(n=>Number.isInteger(n)&&n>0&&n<=1000)
+    &&(r.setWeights==null||Array.isArray(r.setWeights)&&r.setWeights.length===r.reps.length&&r.setWeights.every(w=>Number.isFinite(w)&&w>=0&&w<=2000))
+    &&(r.note==null||typeof r.note==='string'&&r.note.length<=4000)
+    &&(r.date===null||typeof r.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(r.date));
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.page){page=b.dataset.page;shell();window.scrollTo(0,0);return;}
+  if(b.dataset.edit){openEntry(b.dataset.edit);return;}
+  if(b.dataset.delete){const id=b.dataset.delete;confirmAction('Удалить эту запись из журнала?',()=>{records=records.filter(r=>r.id!==id);save();renderContent();toast('Запись удалена');});return;}
+  switch(b.dataset.action){
+    case 'signin':window.journalAuth?.signIn();break;
+    case 'signout':window.journalAuth?.signOut();break;
+    case 'retry':window.journalAuth?.retry();break;
+    case 'legacy':{
+      const incoming=legacyRecords();
+      confirmAction('Добавить записи из этого браузера в ваш личный журнал? Совпадающие ID будут пропущены.',()=>{
+        records.push(...incoming.filter(r=>!records.some(existing=>existing.id===r.id)));save();renderContent();toast('Записи добавлены в очередь синхронизации');
+      });break;
+    }
+    case 'add':openEntry(null,b.dataset.day||'monday');break;
+    case 'close-entry':document.querySelector('#entry-dialog').close();break;
+    case 'cancel-confirm':document.querySelector('#confirm-dialog').close();pendingConfirm=null;break;
+    case 'confirm':document.querySelector('#confirm-dialog').close();if(pendingConfirm){const f=pendingConfirm;pendingConfirm=null;f();}break;
+    case 'export':exportData();break;
+    case 'import':document.querySelector('#import-file').click();break;
+  }
+});
+document.addEventListener('change',async e=>{
+  const t=e.target;
+  if(t.matches('[data-exercise]')){selected=t.value;if(page==='progress')renderContent();else document.querySelector('#chart-body').innerHTML=chart();}
+  if(t.matches('[data-metric]')){metric=t.value;renderContent();}
+  if(t.matches('[data-progress-day]')){progressDay=t.value;renderContent();}
+  if(t.matches('[data-filter]')){filter=t.value;renderContent();}
+  if(t.closest('#entry-form')&&(t.name==='exercise'||t.name==='day')){
+    const f=t.form,d=f.elements.day.value,id=f.elements.exercise.value,p=plan[d]?.find(a=>a[0]===id);
+    if(p){f.elements.weight.value=p[1];f.elements.reps.value=Array(p[2]).fill(p[3]).join(', ');}
+  }
+  if(t.id==='import-file'&&t.files[0]){
+    try{const data=JSON.parse(await t.files[0].text());const rows=data.records;
+      if(data.version!==1||!Array.isArray(rows)||!rows.every(validRecord)||new Set(rows.map(r=>r.id)).size!==rows.length||(data.plan&&!validPlan(data.plan)))throw Error();
+      confirmAction('Заменить текущий журнал импортированными записями ('+rows.length+')?',()=>{records=rows;if(data.plan)plan=data.plan;save();shell();toast('Журнал импортирован');});
+    }catch{toast('Файл не соответствует формату журнала');}t.value='';
+  }
+});
+document.addEventListener('submit',e=>{
+  if(e.target.id!=='entry-form')return;e.preventDefault();
+  const f=new FormData(e.target), reps=String(f.get('reps')).split(/[,;–\-\s]+/).filter(Boolean).map(Number);
+  const old=records.find(r=>r.id===editing);
+  const rawWeights=String(f.get('setWeights')||'').trim();
+  const setWeights=rawWeights?rawWeights.split(';').map(s=>s.trim()===''?NaN:Number(s.trim().replace(',','.'))):null;
+  const r={id:old?.id||crypto.randomUUID(),exercise:f.get('exercise'),day:f.get('day'),date:f.get('date')||null,weight:Number(f.get('weight')),reps,note:String(f.get('note')),source:old?.source||'manual',...(old?.sequence!=null?{sequence:old.sequence}:{}),...(setWeights?{setWeights}:{})};
+  if(!validRecord(r)){toast('Проверьте вес и число повторений');return;}
+  if(old)records[records.indexOf(old)]=r;else records.push(r);
+  const ok=save();document.querySelector('#entry-dialog').close();selected=r.exercise;renderContent();if(ok)toast(session.user?'Запись отправлена на синхронизацию':'Изменено в демо');
+});
+function validPlan(p){
+  return p && ['monday','friday'].every(d=>Array.isArray(p[d])&&p[d].length<=20&&p[d].every(a=>Array.isArray(a)&&a.length===4&&!!ex(a[0])&&Number.isFinite(a[1])&&a[1]>=0&&a[1]<=2000&&Number.isInteger(a[2])&&a[2]>0&&a[2]<=30&&Number.isInteger(a[3])&&a[3]>0&&a[3]<=1000));
+}
+window.journalApp={setSession,receiveCloud,cloudStatus,validRecord,validPlan,toast,getData:()=>({records:structuredClone(records),plan:structuredClone(plan)})};
+shell();
