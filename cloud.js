@@ -1,9 +1,10 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut } from 'firebase/auth';
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, linkWithCredential } from 'firebase/auth';
 import { getFirestore, collection, doc, getDocsFromServer, getDocFromServer, onSnapshot, writeBatch } from 'firebase/firestore';
 
 const appUI = window.journalApp;
 let auth, db, active = null, authGeneration = 0;
+let pendingGoogle = null;
 const copy = value => structuredClone(value);
 const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
 const status = text => appUI.cloudStatus(text, true);
@@ -139,7 +140,14 @@ async function authenticate(mode,email,password) {
       return {ok:true,message:'Если аккаунт существует, письмо для восстановления отправлено.'};
     }
     if (mode === 'register') await createUserWithEmailAndPassword(auth,email,password);
-    else await signInWithEmailAndPassword(auth,email,password);
+    else {
+      const result=await signInWithEmailAndPassword(auth,email,password);
+      if(pendingGoogle && pendingGoogle.email.toLowerCase()===email.trim().toLowerCase()){
+        try {await linkWithCredential(result.user,pendingGoogle.credential);}
+        catch(error){appUI.toast('Не удалось связать Google с аккаунтом.');}
+        pendingGoogle=null;
+      }
+    }
     return {ok:true,message:''};
   } catch (error) {
     const code=error?.code||'';
@@ -155,6 +163,31 @@ async function authenticate(mode,email,password) {
     return {ok:false,message:messages[code]||message(error)};
   }
 }
+function googleError(error) {
+  if(error?.code==='auth/account-exists-with-different-credential'){
+    const credential=GoogleAuthProvider.credentialFromError(error), email=error.customData?.email;
+    if(credential&&email)pendingGoogle={credential,email};
+    return 'Аккаунт с этим email уже существует. Войдите с паролем, чтобы связать его с Google.';
+  }
+  if(error?.code==='auth/operation-not-allowed')return 'Вход через Google ещё не включён в Firebase.';
+  return message(error);
+}
+async function signInGoogle(){
+  if(!auth)return {ok:false,message:'Firebase недоступен.'};
+  const provider=new GoogleAuthProvider();
+  provider.setCustomParameters({prompt:'select_account'});
+  try {
+    await signInWithPopup(auth,provider);
+    pendingGoogle=null;
+    return {ok:true};
+  } catch(error) {
+    if(error.code==='auth/popup-blocked'){
+      try {await signInWithRedirect(auth,provider);return {ok:true};}
+      catch(redirectError){return {ok:false,message:googleError(redirectError)};}
+    }
+    return {ok:false,message:googleError(error)};
+  }
+}
 async function logout() {
   const state = active;
   if (state) {
@@ -163,7 +196,7 @@ async function logout() {
   }
   try { await signOut(auth); } catch (error) { appUI.toast(message(error)); }
 }
-window.journalAuth = {signIn:login, signOut:logout, authenticate, save, retry:()=>save(appUI.getData())};
+window.journalAuth = {signIn:login, signOut:logout, signInGoogle, authenticate, save, retry:()=>save(appUI.getData())};
 async function init() {
   let config = null;
   for (const url of ['/firebase-web-config.json','/__/firebase/init.json']) {
@@ -182,6 +215,11 @@ async function init() {
     auth.languageCode = 'ru';
     appUI.cloudStatus('Проверка входа…', true);
     onAuthStateChanged(auth, loadUser, error => appUI.cloudStatus(message(error), true));
+    getRedirectResult(auth).catch(error=>{
+      appUI.openAuth();
+      const label=document.querySelector('#auth-error');
+      if(label)label.textContent=googleError(error);
+    });
   } catch (error) {appUI.cloudStatus(message(error), false);}
 }
 init();

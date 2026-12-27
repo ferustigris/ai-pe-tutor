@@ -25,7 +25,11 @@
   },
   "auth": {
     "providers": {
-      "emailPassword": true
+      "emailPassword": true,
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "Training Journal",
+        "supportEmail": "support@pe-log-1beec.firebaseapp.com"
+      }
     }
   }
 }

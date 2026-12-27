@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {initializeApp, deleteApp} = require('firebase/app');
-const {getAuth, connectAuthEmulator, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut} = require('firebase/auth');
+const {getAuth, connectAuthEmulator, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, GoogleAuthProvider, signInWithCredential} = require('firebase/auth');
 const {getFirestore, connectFirestoreEmulator, doc, setDoc, getDoc, terminate} = require('firebase/firestore');
 
 test('email registration, sign-in and private journal access', async () => {
@@ -25,6 +25,12 @@ test('email registration, sign-in and private journal access', async () => {
     await signOut(authA);
     const restored=await signInWithEmailAndPassword(authA,email,password);
     assert.equal(restored.user.uid,alice.user.uid);
+    await signOut(authB);
+    const google=await signInWithCredential(authB,GoogleAuthProvider.credential(JSON.stringify({
+      sub:'google-'+suffix,email:'google'+suffix+'@example.test',email_verified:true
+    })));
+    assert.notEqual(google.user.uid,alice.user.uid);
+    await assert.rejects(getDoc(ref(dbB)),e=>e.code==='permission-denied');
   } finally {
     await Promise.all([terminate(dbA),terminate(dbB)]);
     await Promise.all([deleteApp(a),deleteApp(b)]);

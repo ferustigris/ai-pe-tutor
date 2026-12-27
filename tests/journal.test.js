@@ -15,7 +15,7 @@ function createApp(saved = null) {
     addEventListener() {}
   };
   const window = {};
-  const context = vm.createContext({document, window, localStorage:{getItem:k=>storage.get(k)||null}, structuredClone, setTimeout, console});
+  const context = vm.createContext({document, window, localStorage:{getItem:k=>storage.get(k)||null}, structuredClone, setTimeout, console, crypto:require('node:crypto')});
   vm.runInContext(source, context);
   return {run:code=>vm.runInContext(code,context), elements, storage, ui:window.journalApp};
 }
@@ -39,7 +39,7 @@ test('switching accounts clears previous records and restores demo on logout', (
 });
 test('all views render and chart metrics are finite', () => {
   const app=createApp();
-  for(const page of ['overview','log','plan','progress']) {
+  for(const page of ['workout','overview','log','plan','progress']) {
     app.run("page='"+page+"'; renderContent()");
     assert.doesNotMatch(app.elements.get('#content').innerHTML,/NaN|Infinity|undefined/);
   }
@@ -47,6 +47,27 @@ test('all views render and chart metrics are finite', () => {
     app.run("metric='"+metric+"'; renderContent()");
     assert.doesNotMatch(app.elements.get('#content').innerHTML,/NaN|Infinity/);
   }
+});
+test('workout schedule and selection use local weekdays', () => {
+  const app=createApp();
+  assert.equal(app.run('scheduledDay(new Date(2026, 11, 28))'),'monday');
+  assert.equal(app.run('scheduledDay(new Date(2026, 11, 25))'),'friday');
+  assert.equal(app.run('scheduledDay(new Date(2026, 11, 27))'),null);
+  app.run("resetWorkout(null); page='workout'; renderContent()");
+  assert.match(app.elements.get('#content').innerHTML,/Выберите понедельник или пятницу/);
+  app.run("chooseWorkout('friday')");
+  assert.equal(app.run('workoutDraft.length'),7);
+  assert.match(app.elements.get('#content').innerHTML,/Сохранить тренировку/);
+});
+test('workout saves only checked exercises with edited values once', () => {
+  const app=createApp();
+  app.run("toast=()=>{}; resetWorkout('monday'); workoutDraft[0].done=true; workoutDraft[0].weight=22.5; workoutDraft[0].sets=2; workoutDraft[0].reps=9; saveWorkout(); saveWorkout()");
+  const data=app.ui.getData();
+  assert.equal(data.records.length,6);
+  assert.equal(data.records.at(-1).weight,22.5);
+  assert.deepEqual(Array.from(data.records.at(-1).reps),[9,9]);
+  assert.equal(data.records.at(-1).day,'monday');
+  assert.equal(app.run('workoutSaved'),true);
 });
 test('validation and mixed set volume', () => {
   const app=createApp();
