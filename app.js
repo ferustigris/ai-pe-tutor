@@ -85,7 +85,7 @@ function makeWorkout(day){
 }
 function resetWorkout(day=scheduledDay()){workoutDay=day;workoutDraft=makeWorkout(day);workoutSaved=false;workoutModified=false;}
 resetWorkout();
-let page='workout', selected='pull', filter='all', logDay='all', overviewMetric='reps', overviewDay='all', editing=null, pendingConfirm=null;
+let page='workout', selected='pull', filter='all', logDay='all', overviewMetric='reps', overviewDay='all', overviewPeriod='fortnight', editing=null, pendingConfirm=null;
 const storageKey='training-journal-v1';
 const localStorageKey='training-journal-local-v1';
 function localKey(uid){return uid?localStorageKey+'-'+uid:localStorageKey+'-guest';}
@@ -118,6 +118,9 @@ function validSnapshot(value){
     &&(!('entryDraft'in value)||value.entryDraft===null||validEntryDraft(value.entryDraft));
 }
 function validEntryDraft(d){
+  if(d?.kind==='training')return ['monday','friday','other'].includes(d.day)
+    &&typeof d.date==='string'&&d.date.length<=10&&Array.isArray(d.rows)&&d.rows.length>0&&d.rows.length<=20
+    &&d.rows.every(r=>!!ex(r.exercise)&&['weight','setWeights','reps','note'].every(k=>typeof r[k]==='string'&&r[k].length<=4000));
   return !!d&&!!ex(d.exercise)&&['monday','friday','other'].includes(d.day)
     &&['date','weight','setWeights','reps','note'].every(k=>typeof d[k]==='string'&&d[k].length<=4000)
     &&(d.editingId===null||typeof d.editingId==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(d.editingId));
@@ -286,7 +289,7 @@ function shell(){
       </div>
     </aside>
     <main class="main"><header class="topbar"><div class="crumb">Журнал <span> / </span><strong>${title}</strong></div>
-      <div class="header-actions"><div id="account" class="account">${accountHtml()}</div><button class="primary" data-action="add">${icon('plus',18)} ${entryDraft?'Продолжить запись':'Добавить запись'}</button></div></header>
+      <div class="header-actions"><div id="account" class="account">${accountHtml()}</div>${page==='log'?'':`<button class="primary" data-action="add">${icon('plus',18)} ${entryDraft?'Продолжить запись':'Добавить запись'}</button>`}</div></header>
       <div class="content">${session.user?'':'<div class="demo-banner">Демо · вымышленные данные. Ваши изменения сохраняются на этом устройстве. Войдите, чтобы перенести их в личный журнал.</div>'}<div id="content"></div></div></main></div>
     <input type="file" id="import-file" accept=".json,application/json" hidden>`;
   renderContent();
@@ -297,6 +300,15 @@ function dayFilter(attr,selectedDay){
   return `<select class="select" ${attr} aria-label="Фильтр по дню тренировки">${['all','monday','friday','other'].map(day=>`<option value="${day}" ${day===selectedDay?'selected':''}>${day==='all'?'Все дни':dayName(day)}</option>`).join('')}</select>`;
 }
 const overviewMetrics={reps:['Повторы','повт.'],sets:['Подходы','подх.'],weight:['Вес','кг'],volume:['Объём нагрузки','кг·повт.']};
+const overviewPeriods={fortnight:['2 недели',14],month:['Месяц',30],all:['Всё время',null]};
+function chartRange(){
+  const days=overviewPeriods[overviewPeriod][1];
+  if(!days)return {start:null,end:null};
+  const demoOnly=records.length>0&&records.every(r=>r.source==='demo');
+  const end=demoOnly?(records.map(r=>r.date).filter(Boolean).sort().at(-1)||today()):today();
+  const start=new Date(Date.parse(end+'T00:00:00Z')-(days-1)*86400000).toISOString().slice(0,10);
+  return {start,end};
+}
 function generalChartData(){
   const bySession=new Map();
   for(const record of records){
@@ -307,9 +319,8 @@ function generalChartData(){
   }
   const exerciseIds=exercises.map(item=>item.id);
   const datedSessions=[...bySession.values()].sort((a,b)=>a.date.localeCompare(b.date));
-  const latestDate=datedSessions.at(-1)?.date;
-  const cutoff=latestDate?new Date(Date.parse(latestDate+'T00:00:00Z')-13*86400000).toISOString().slice(0,10):null;
-  const sessions=datedSessions.filter(session=>session.date>=cutoff&&(overviewDay==='all'||session.day===overviewDay)).map(session=>{
+  const {start,end}=chartRange();
+  const sessions=datedSessions.filter(session=>(!start||session.date>=start&&session.date<=end)&&(overviewDay==='all'||session.day===overviewDay)).map(session=>{
     const values={};
     for(const exercise of exerciseIds){
       const entries=session.records.filter(record=>record.exercise===exercise);
@@ -327,7 +338,9 @@ function generalChartData(){
 }
 function generalChart(){
   const {exerciseIds,sessions}=generalChartData();
-  if(!sessions.length)return '<div class="empty">Нет записей за этот период для выбранного дня.</div>';
+  const undated=records.filter(r=>!r.date).length;
+  const dateNote=undated?`<p class="footnote">Без даты: ${undated}. Эти записи доступны в журнале и не отображаются на графике.</p>`:'';
+  if(!sessions.length)return '<div class="empty">Нет записей за этот период для выбранного дня.</div>'+dateNote;
   const [metricName,unit]=overviewMetrics[overviewMetric];
   const left=50,rightMargin=50;
   const minWidth=left+Math.max(0,sessions.length-1)*78+rightMargin;
@@ -387,9 +400,9 @@ function generalChart(){
   const legend=exerciseIds.map(id=>
     `<span><i class="dot" style="background:${exerciseColors[id]||'#66716c'}"></i>${ex(id).name}</span>`
   ).join('');
-  return `<div class="chart chart-scroll"><svg viewBox="0 0 ${width} 210" style="min-width:${minWidth}px" role="img" aria-label="${metricName} по упражнениям за последние 14 дней">${grid}<g aria-hidden="true" pointer-events="none">${highlights}</g>${series}${points}${labels}</svg></div><div class="legend">${legend}</div><details class="chart-info"><summary class="ghost">Инфо о графике</summary><p class="footnote">Линии показывают фактические значения выбранного показателя. У каждого упражнения свой цвет. Красный круг — ниже плана, зелёный — выше. Если результат точно по плану или цели нет, подсветки нет. По горизонтали — день недели и полная дата. Для подтягиваний вес и объём учитывают только дополнительную нагрузку.</p></details>`;
+  return `<div class="chart chart-scroll"><svg viewBox="0 0 ${width} 210" style="min-width:${minWidth}px" role="img" aria-label="${metricName} по упражнениям · ${overviewPeriods[overviewPeriod][0]}">${grid}<g aria-hidden="true" pointer-events="none">${highlights}</g>${series}${points}${labels}</svg></div><div class="legend">${legend}</div>${dateNote}<details class="chart-info"><summary class="ghost">Инфо о графике</summary><p class="footnote">Линии показывают фактические значения выбранного показателя. У каждого упражнения свой цвет. Красный круг — ниже плана, зелёный — выше. Если результат точно по плану или цели нет, подсветки нет. По горизонтали — день недели и полная дата. Для подтягиваний вес и объём учитывают только дополнительную нагрузку.</p></details>`;
 }
-function chartPanel(){return `<section class="panel"><div class="panel-head"><div><h2>Общая динамика</h2><p class="sub">General view · фактические результаты всех упражнений</p></div></div><div class="chart-controls"><label>Показатель <select class="select" data-overview-metric aria-label="Показатель графика">${Object.entries(overviewMetrics).map(([value,[label]])=>`<option value="${value}" ${overviewMetric===value?'selected':''}>${label}</option>`).join('')}</select></label>${dayFilter('data-overview-day',overviewDay)}<span class="chart-range">Последние 14 дней</span></div><div id="chart-body">${generalChart()}</div></section>`;}
+function chartPanel(){return `<section class="panel"><div class="panel-head"><div><h2>Общая динамика</h2><p class="sub">General view · фактические результаты всех упражнений</p></div></div><div class="chart-controls"><label>Показатель <select class="select" data-overview-metric aria-label="Показатель графика">${Object.entries(overviewMetrics).map(([value,[label]])=>`<option value="${value}" ${overviewMetric===value?'selected':''}>${label}</option>`).join('')}</select></label>${dayFilter('data-overview-day',overviewDay)}<label>Период <select class="select" data-overview-period aria-label="Период графика">${Object.entries(overviewPeriods).map(([value,[label]])=>`<option value="${value}" ${overviewPeriod===value?'selected':''}>${label}</option>`).join('')}</select></label></div><div id="chart-body">${generalChart()}</div></section>`;}
 function nextPanel(){
   const picks=plan.monday.slice(0,4).map(([id,w,n,r])=>[id,weightText(id,w)+' · цель '+n+'×'+r]);
   return `<section class="panel"><div class="panel-head"><div><h2>Следующие цели</h2><p class="sub">Понедельник · из плана</p></div></div><div class="next-list">${picks.map(([id,n])=>`<div class="next-item"><div><b>${ex(id).name}</b><small>${n}</small></div><span class="pill">План</span></div>`).join('')}</div><button class="linkbtn" data-page="plan">Весь план →</button></section>`;
@@ -504,7 +517,7 @@ function planPage(){
 }
 function logPage(){
   const list=ordered().reverse().filter(r=>(filter==='all'||r.exercise===filter)&&(logDay==='all'||r.day===logDay));
-  return `<div class="page-head"><div class="eyebrow">Записи</div><h1>Журнал</h1><p class="sub">История результатов: вес, повторы по подходам и заметки.</p></div>
+  return `<div class="page-head"><div class="eyebrow">Записи</div><h1>Журнал</h1><p class="sub">История результатов: вес, повторы по подходам и заметки.</p><button class="secondary log-add" data-action="add">${icon('plus',18)} ${entryDraft?'Продолжить тренировку':'Добавить тренировку'}</button></div>
     <div class="filters">${dayFilter('data-log-day',logDay)}<select class="select" data-filter aria-label="Фильтр по упражнению"><option value="all">Все упражнения</option>${exercises.map(e=>`<option value="${e.id}" ${filter===e.id?'selected':''}>${e.name}</option>`).join('')}</select></div>
     <div class="log-list">${list.length?list.map(r=>`<article class="log-row"><div><b>${ex(r.exercise)?.name||''}</b>
     <small>${dateLabel(r.date)} · ${dayName(r.day)} · ${r.source==='history'?'История':'Запись'}</small>
@@ -518,7 +531,66 @@ function logPage(){
 }
 function renderContent(){document.querySelector('#content').innerHTML=({workout:workoutPage,overview,log:logPage,plan:planPage}[page])();}
 function today(){const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');}
+function trainingRow(exercise,day){
+  const p=plan[day]?.find(a=>a[0]===exercise), old=previousEntry(exercise,day);
+  return {exercise,weight:String(old?.weight??p?.[1]??0),setWeights:old?.setWeights?.join('; ')||'',
+    reps:(old?.reps||Array(p?.[2]||3).fill(p?.[3]||8)).join(', '),note:''};
+}
+function trainingFromPlan(day){
+  const ids=(plan[day]||[]).map(a=>a[0]);
+  return (ids.length?ids:['bench']).map(id=>trainingRow(id,day));
+}
+function trainingRowsHtml(rows){
+  return rows.map((r,i)=>`<section class="training-row" data-training-row>
+    <div class="training-row-head"><b>Упражнение ${i+1}</b><button type="button" class="iconbtn" data-action="remove-training-row" data-index="${i}" aria-label="Удалить упражнение ${i+1}" ${rows.length===1?'disabled':''}>${icon('trash',17)}</button></div>
+    <label class="field">Упражнение<select class="select" data-row-field="exercise">${exercises.map(e=>`<option value="${e.id}" ${r.exercise===e.id?'selected':''}>${e.name}</option>`).join('')}</select></label>
+    <div class="form-grid"><label class="field">Вес, кг<input type="number" min="0" max="2000" step="0.1" required data-row-field="weight" value="${esc(r.weight)}"></label>
+    <label class="field">Повторы по подходам<input required data-row-field="reps" value="${esc(r.reps)}" placeholder="8, 8, 7"></label></div>
+    <label class="field">Вес по подходам, если менялся<input data-row-field="setWeights" value="${esc(r.setWeights)}" placeholder="27; 23; 23"></label>
+    <label class="field">Заметка<input data-row-field="note" maxlength="4000" value="${esc(r.note)}"></label>
+  </section>`).join('');
+}
+function openTraining(day='monday'){
+  editing=null;
+  const old=entryDraft;
+  const d=old?.day||day;
+  const draft=old?.kind==='training'?old:{kind:'training',day:d,date:old?.date??today(),
+    rows:old&&old.exercise?[{exercise:old.exercise,weight:old.weight,setWeights:old.setWeights,reps:old.reps,note:old.note}]:trainingFromPlan(d)};
+  entryDraft=draft;
+  const dlg=document.querySelector('#entry-dialog');
+  dlg.innerHTML=`<div class="dialog-head"><h2>Новая тренировка</h2><button class="iconbtn" data-action="close-entry" aria-label="Закрыть">${icon('close',18)}</button></div>
+    <form id="training-form"><div class="form-grid"><label class="field">День<select class="select" name="day">${['monday','friday','other'].map(v=>`<option value="${v}" ${v===draft.day?'selected':''}>${dayName(v)}</option>`).join('')}</select></label>
+    <label class="field">Дата<input type="date" name="date" required value="${esc(draft.date)}"></label></div>
+    <div class="training-tools"><button type="button" class="ghost" data-action="fill-training">Подставить план</button></div>
+    <div id="training-rows">${trainingRowsHtml(draft.rows)}</div>
+    <button type="button" class="ghost" data-action="add-training-row" ${draft.rows.length>=20?'disabled':''}>${icon('plus',17)} Добавить упражнение</button>
+    <div class="dialog-actions"><button type="button" class="ghost" data-action="close-entry">Закрыть</button><button type="submit" class="secondary">Сохранить тренировку</button></div></form>`;
+  dlg.showModal();
+}
+function captureTrainingDraft(form){
+  const rows=[...form.querySelectorAll('[data-training-row]')].map(row=>Object.fromEntries(
+    ['exercise','weight','setWeights','reps','note'].map(key=>[key,String(row.querySelector('[data-row-field="'+key+'"]').value)])));
+  entryDraft={kind:'training',day:form.elements.day.value,date:form.elements.date.value,rows};
+  persistLocal();
+  const button=document.querySelector('.header-actions [data-action="add"]');
+  if(button?.lastChild)button.lastChild.textContent=' Продолжить запись';
+  return entryDraft;
+}
+function refreshTrainingRows(form){
+  form.querySelector('#training-rows').innerHTML=trainingRowsHtml(entryDraft.rows);
+  form.querySelector('[data-action="add-training-row"]').disabled=entryDraft.rows.length>=20;
+  persistLocal();
+}
+function trainingRecords(draft){
+  return draft.rows.map(row=>{
+    const reps=row.reps.split(/[,;–\-\s]+/).filter(Boolean).map(Number);
+    const weights=row.setWeights.trim()?row.setWeights.split(';').map(s=>s.trim()?Number(s.trim().replace(',','.')):NaN):null;
+    return {id:crypto.randomUUID(),exercise:row.exercise,day:draft.day,date:draft.date||null,weight:Number(row.weight),
+      reps,note:row.note,source:'manual',...(weights?{setWeights:weights}:{})};
+  });
+}
 function openEntry(id=null,day='monday'){
+  if(!id){openTraining(day);return;}
   const draft=id?null:entryDraft;
   const draftId=draft?.editingId&&records.some(r=>r.id===draft.editingId)?draft.editingId:null;
   editing=id||draftId;
@@ -545,6 +617,7 @@ function openEntry(id=null,day='monday'){
   dlg.showModal();
 }
 function captureEntryDraft(form){
+  if(editing&&entryDraft?.kind==='training')return;
   entryDraft={
     editingId:editing||null,
     exercise:String(form.elements.exercise.value),
@@ -607,7 +680,24 @@ document.addEventListener('click',e=>{
         records.push(...incoming.filter(r=>!records.some(existing=>existing.id===r.id)));save();renderContent();toast('Записи добавлены в очередь синхронизации');
       });break;
     }
-    case 'add':openEntry(null,b.dataset.day||'monday');break;
+    case 'add':openEntry(null,b.dataset.day||scheduledDay()||'monday');break;
+    case 'add-training-row':
+    case 'remove-training-row':
+    case 'fill-training':{
+      const form=b.closest('#training-form');if(!form)break;
+      const draft=captureTrainingDraft(form);
+      if(b.dataset.action==='add-training-row'){
+        if(draft.rows.length>=20)break;
+        const next=(plan[draft.day]||[]).map(a=>a[0]).find(id=>!draft.rows.some(r=>r.exercise===id));
+        draft.rows.push(trainingRow(next||exercises[0].id,draft.day));refreshTrainingRows(form);
+      }else if(b.dataset.action==='remove-training-row'){
+        if(draft.rows.length>1){draft.rows.splice(Number(b.dataset.index),1);refreshTrainingRows(form);}
+      }else{
+        const fill=()=>{draft.rows=trainingFromPlan(draft.day);refreshTrainingRows(form);};
+        confirmAction('Заменить упражнения в форме упражнениями из плана?',fill);
+      }
+      break;
+    }
     case 'close-entry':document.querySelector('#entry-dialog').close();break;
     case 'cancel-confirm':document.querySelector('#confirm-dialog').close();pendingConfirm=null;break;
     case 'confirm':document.querySelector('#confirm-dialog').close();if(pendingConfirm){const f=pendingConfirm;pendingConfirm=null;f();}break;
@@ -624,6 +714,8 @@ document.addEventListener('keydown',e=>{
 document.addEventListener('input',e=>{
   const form=e.target.closest('#entry-form');
   if(form)captureEntryDraft(form);
+  const training=e.target.closest('#training-form');
+  if(training)captureTrainingDraft(training);
 });
 document.addEventListener('change',async e=>{
   const t=e.target;
@@ -633,8 +725,18 @@ document.addEventListener('change',async e=>{
   }
   if(t.matches('[data-overview-metric]')){overviewMetric=t.value;document.querySelector('#chart-body').innerHTML=generalChart();}
   if(t.matches('[data-overview-day]')){overviewDay=t.value;document.querySelector('#chart-body').innerHTML=generalChart();}
+  if(t.matches('[data-overview-period]')){overviewPeriod=t.value;document.querySelector('#chart-body').innerHTML=generalChart();}
   if(t.matches('[data-filter]')){filter=t.value;renderContent();}
   if(t.matches('[data-log-day]')){logDay=t.value;renderContent();}
+  const training=t.closest('#training-form');
+  if(training){
+    const draft=captureTrainingDraft(training);
+    if(t.matches('[data-row-field="exercise"]')){
+      const row=t.closest('[data-training-row]');
+      const index=[...training.querySelectorAll('[data-training-row]')].indexOf(row);
+      if(index>=0){draft.rows[index]=trainingRow(t.value,draft.day);refreshTrainingRows(training);}
+    }
+  }
   if(t.closest('#entry-form')&&(t.name==='exercise'||t.name==='day')){
     const f=t.form,d=f.elements.day.value,id=f.elements.exercise.value,p=plan[d]?.find(a=>a[0]===id);
     if(p){f.elements.weight.value=p[1];f.elements.reps.value=Array(p[2]).fill(p[3]).join(', ');}
@@ -658,6 +760,18 @@ document.addEventListener('submit',e=>{
     }).finally(()=>{button.disabled=false;});
     return;
   }
+  if(e.target.id==='training-form'){
+    e.preventDefault();
+    const draft=captureTrainingDraft(e.target), entries=trainingRecords(draft);
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(draft.date)||draft.rows.some(r=>!r.weight.trim()||!r.reps.trim())||!entries.every(validRecord)){
+      toast('Проверьте дату, вес и повторы во всех упражнениях');return;
+    }
+    records.push(...entries);entryDraft=null;
+    const ok=save();document.querySelector('#entry-dialog').close();renderContent();
+    const add=document.querySelector('.header-actions [data-action="add"]');if(add?.lastChild)add.lastChild.textContent=' Добавить запись';
+    if(ok)toast(session.user?'Тренировка отправлена на синхронизацию':'Тренировка сохранена в демо');
+    return;
+  }
   if(e.target.id!=='entry-form')return;e.preventDefault();
   const f=new FormData(e.target), reps=String(f.get('reps')).split(/[,;–\-\s]+/).filter(Boolean).map(Number);
   const old=records.find(r=>r.id===editing);
@@ -666,7 +780,7 @@ document.addEventListener('submit',e=>{
   const r={id:old?.id||crypto.randomUUID(),exercise:f.get('exercise'),day:f.get('day'),date:f.get('date')||null,weight:Number(f.get('weight')),reps,note:String(f.get('note')),source:old?.source==='demo'?'manual':old?.source||'manual',...(old?.sequence!=null?{sequence:old.sequence}:{}),...(setWeights?{setWeights}:{})};
   if(!validRecord(r)){toast('Проверьте вес и число повторений');return;}
   if(old)records[records.indexOf(old)]=r;else records.push(r);
-  entryDraft=null;
+  if(entryDraft?.kind!=='training')entryDraft=null;
   const ok=save();document.querySelector('#entry-dialog').close();selected=r.exercise;renderContent();
   const add=document.querySelector('.header-actions [data-action="add"]');if(add?.lastChild)add.lastChild.textContent=' Добавить запись';
   if(ok)toast(session.user?'Запись отправлена на синхронизацию':'Изменено в демо');

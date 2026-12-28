@@ -36,3 +36,10 @@ dialog{border:1px solid var(--line);border-radius:20px;padding:24px;width:min(48
   .workout-head .sub{margin-top:8px}
   .workout-head{margin:0 0 16px}
 }
+.log-add{margin-top:14px}
+dialog:has(#training-form){width:min(620px,calc(100vw - 28px));max-height:calc(100dvh - 28px);overflow:auto}
+.training-row{border:1px solid var(--line);border-radius:14px;padding:15px;margin:12px 0;background:#fafbf6}
+.training-row-head,.training-tools{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.training-row-head{margin-bottom:10px}.training-row-head b{font-size:15px}.training-row .field:last-child{margin-bottom:0}
+#training-form>.ghost{margin-top:4px}
+@media(max-width:700px){.log-add{width:100%}.training-row{padding:12px}dialog:has(#training-form){padding:16px}}

@@ -79,6 +79,7 @@ test('all views render and chart metrics are finite', () => {
 });
 test('general view shows selectable actual metrics for every exercise in the latest 14 days', () => {
   const app=createApp();
+  app.run("today=()=> '2026-12-28'");
   const records=[
     {id:'m-bench',exercise:'bench',day:'monday',weight:30,reps:[8,8,8],date:'2026-12-21',source:'manual'},
     {id:'m-incline',exercise:'incline',day:'monday',weight:20,reps:[8,8,8],date:'2026-12-21',source:'manual'},
@@ -100,7 +101,7 @@ test('general view shows selectable actual metrics for every exercise in the lat
   assert.match(html,/General view/);
   const yTicks=markup=>[...markup.matchAll(/text-anchor="end"[^>]*>([^<]+)<\/text>/g)].map(match=>match[1]);
   assert.deepEqual(yTicks(html),['0','12','24','36','48']);
-  assert.match(html,/Последние 14 дней/);
+  assert.match(html,/option value="fortnight" selected>2 недели/);
   assert.match(html,/data-overview-metric/);
   assert.match(html,/option value="reps" selected/);
   assert.match(html,/option value="sets"/);
@@ -122,12 +123,12 @@ test('general view shows selectable actual metrics for every exercise in the lat
   }
   app.run("overviewMetric='sets'; page='overview'; renderContent()");
   let selectedMetric=app.elements.get('#content').innerHTML;
-  assert.match(selectedMetric,/aria-label="Подходы по упражнениям за последние 14 дней"/);
+  assert.match(selectedMetric,/aria-label="Подходы по упражнениям · 2 недели"/);
   assert.deepEqual(yTicks(selectedMetric),['0','1','2','3','4']);
   assert.deepEqual(JSON.parse(app.run('JSON.stringify(generalChartData().sessions[0].exercises.bench)')),{actual:3,target:3});
   app.run("overviewMetric='weight'; renderContent()");
   selectedMetric=app.elements.get('#content').innerHTML;
-  assert.match(selectedMetric,/aria-label="Вес по упражнениям за последние 14 дней"/);
+  assert.match(selectedMetric,/aria-label="Вес по упражнениям · 2 недели"/);
   assert.deepEqual(JSON.parse(app.run('JSON.stringify(generalChartData().sessions[0].exercises.bench)')),{actual:30,target:20});
   app.run("overviewMetric='volume'; renderContent()");
   assert.deepEqual(JSON.parse(app.run('JSON.stringify(generalChartData().sessions[0].exercises.bench)')),{actual:720,target:480});
@@ -163,9 +164,50 @@ test('demo chart shows seven colored actual lines for the latest two weeks', () 
   const html=app.elements.get('#content').innerHTML;
   const lineColors=[...html.matchAll(/<path d="[^"]*" fill="none" stroke="(#[0-9a-f]+)"/g)].map(match=>match[1]);
   assert.equal(new Set(lineColors).size,7);
-  assert.match(html,/aria-label="Повторы по упражнениям за последние 14 дней"/);
+  assert.match(html,/aria-label="Повторы по упражнениям · 2 недели"/);
   assert.doesNotMatch(html,/stroke-dasharray="5 5"/);
   assert.doesNotMatch(html,/data-exercise/);
+});
+test('chart period filters by calendar date and includes undated records only in the journal', () => {
+  const app=createApp();
+  app.run(`today=()=> '2026-12-28'; records=[
+    {...initial[0],source:'manual',date:'2026-12-28'},
+    {...initial[0],source:'manual',date:'2026-12-15'},
+    {...initial[0],source:'manual',date:'2026-12-14'},
+    {...initial[0],source:'manual',date:'2026-11-29'},
+    {...initial[0],source:'manual',date:'2026-11-28'},
+    {...initial[0],source:'history',date:null}
+  ]`);
+  const dates=()=>Array.from(app.run('generalChartData().sessions'),s=>s.date);
+  assert.deepEqual(dates(),['2026-12-15','2026-12-28']);
+  app.dispatch('change',{target:{value:'month',matches:s=>s==='[data-overview-period]',closest:()=>null}});
+  assert.deepEqual(dates(),['2026-11-29','2026-12-14','2026-12-15','2026-12-28']);
+  app.dispatch('change',{target:{value:'all',matches:s=>s==='[data-overview-period]',closest:()=>null}});
+  assert.equal(dates().length,5);
+});
+test('training form saves multiple activities together and restores its draft', () => {
+  const app=createApp();
+  app.run("toast=()=>{}; page='log'; renderContent(); openEntry(null,'friday')");
+  assert.match(app.elements.get('#content').innerHTML,/Добавить тренировку/);
+  assert.match(app.elements.get('#entry-dialog').innerHTML,/id="training-form"/);
+  assert.match(app.elements.get('#entry-dialog').innerHTML,/Добавить упражнение/);
+  const rows=[
+    {exercise:'bench',weight:'42.5',setWeights:'',reps:'10, 9',note:''},
+    {exercise:'triceps',weight:'23',setWeights:'27; 23',reps:'10, 8',note:'test'}
+  ];
+  const form={id:'training-form',elements:{day:{value:'friday'},date:{value:'2026-12-25'}},
+    querySelectorAll:()=>rows.map(row=>({querySelector:selector=>({value:row[selector.match(/"([^"]+)"/)[1]]})}))};
+  app.dispatch('input',{target:{closest:s=>s==='#training-form'?form:null}});
+  const snapshot=JSON.parse(app.storage.get('training-journal-local-v1-guest'));
+  assert.equal(snapshot.entryDraft.rows.length,2);
+  assert.equal(createApp(null,snapshot).run('entryDraft.rows.length'),2);
+  const before=app.ui.getData().records.length;
+  app.dispatch('submit',{target:form,preventDefault(){}});
+  const added=app.ui.getData().records.slice(before);
+  assert.equal(added.length,2);
+  assert.equal(added[0].date,'2026-12-25');
+  assert.deepEqual(Array.from(added[1].setWeights),[27,23]);
+  assert.equal(app.run('entryDraft'),null);
 });
 test('workout schedule and selection use local weekdays', () => {
   const app=createApp();
