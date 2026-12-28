@@ -185,28 +185,26 @@ test('chart period filters by calendar date and includes undated records only in
   app.dispatch('change',{target:{value:'all',matches:s=>s==='[data-overview-period]',closest:()=>null}});
   assert.equal(dates().length,5);
 });
-test('training form saves multiple activities together and restores its draft', () => {
+test('journal uses the same workout panel and saves checked activities together', () => {
   const app=createApp();
   app.run("toast=()=>{}; page='log'; renderContent(); openEntry(null,'friday')");
   assert.match(app.elements.get('#content').innerHTML,/Добавить тренировку/);
-  assert.match(app.elements.get('#entry-dialog').innerHTML,/id="training-form"/);
-  assert.match(app.elements.get('#entry-dialog').innerHTML,/Добавить упражнение/);
-  const rows=[
-    {exercise:'bench',weight:'42.5',setWeights:'',reps:'10, 9',note:''},
-    {exercise:'triceps',weight:'23',setWeights:'27; 23',reps:'10, 8',note:'test'}
-  ];
-  const form={id:'training-form',elements:{day:{value:'friday'},date:{value:'2026-12-25'}},
-    querySelectorAll:()=>rows.map(row=>({querySelector:selector=>({value:row[selector.match(/"([^"]+)"/)[1]]})}))};
-  app.dispatch('input',{target:{closest:s=>s==='#training-form'?form:null}});
-  const snapshot=JSON.parse(app.storage.get('training-journal-local-v1-guest'));
-  assert.equal(snapshot.entryDraft.rows.length,2);
-  assert.equal(createApp(null,snapshot).run('entryDraft.rows.length'),2);
+  const html=app.elements.get('#entry-dialog').innerHTML;
+  assert.match(html,/class="workout-panel"/);
+  assert.match(html,/data-workout-check=/);
+  assert.match(html,/data-inline="0:weight"/);
+  assert.match(html,/data-inline="0:reps:0"/);
+  assert.match(html,/data-action="save-journal-workout"/);
+  assert.equal(app.run('workoutPanel(entryDraft.rows,entryDraft.day,true).includes(workoutRepButtons(entryDraft.rows[0],0))'),true);
   const before=app.ui.getData().records.length;
-  app.dispatch('submit',{target:form,preventDefault(){}});
+  app.run("entryDraft.date='2026-12-25'; entryDraft.rows[0].done=true; entryDraft.rows[1].done=true; entryDraft.rows[0].weight=42.5; persistLocal()");
+  const snapshot=JSON.parse(app.storage.get('training-journal-local-v1-guest'));
+  assert.equal(createApp(null,snapshot).run('entryDraft.rows[0].done'),true);
+  app.run('saveJournalWorkout()');
   const added=app.ui.getData().records.slice(before);
   assert.equal(added.length,2);
   assert.equal(added[0].date,'2026-12-25');
-  assert.deepEqual(Array.from(added[1].setWeights),[27,23]);
+  assert.equal(added[0].weight,42.5);
   assert.equal(app.run('entryDraft'),null);
 });
 test('workout schedule and selection use local weekdays', () => {
@@ -263,20 +261,16 @@ test('resetting a workout requires confirmation and leaves the journal unchanged
   assert.equal(restored.run('workoutDraft[0].done'),false);
   assert.deepEqual(Array.from(restored.run('workoutDraft[0].reps')),[9,7]);
 });
-test('typing in an entry immediately saves a resumable local draft', () => {
+test('journal workout date and inline edits persist in the local draft', () => {
   const app=createApp();
-  const form={elements:{
-    exercise:{value:'bench'},day:{value:'monday'},date:{value:'2026-12-28'},
-    weight:{value:'32.5'},setWeights:{value:''},reps:{value:'8, 7'},note:{value:'first set'}
-  }};
-  app.dispatch('input',{target:{closest:selector=>selector==='#entry-form'?form:null}});
+  app.run("openEntry(null,'monday'); applyWorkoutMetric(entryDraft.rows[0],'weight',32.5,undefined,entryDraft.rows[0].reps,true)");
+  app.dispatch('input',{target:{id:'journal-workout-date',value:'2026-12-28',closest:()=>null}});
   const snapshot=JSON.parse(app.storage.get('training-journal-local-v1-guest'));
-  assert.equal(snapshot.entryDraft.note,'first set');
-  assert.equal(snapshot.entryDraft.weight,'32.5');
+  assert.equal(snapshot.entryDraft.date,'2026-12-28');
+  assert.equal(snapshot.entryDraft.rows[0].weight,32.5);
   const restored=createApp(null,snapshot);
   restored.run('openEntry()');
-  assert.match(restored.elements.get('#entry-dialog').innerHTML,/value="32\.5"/);
-  assert.match(restored.elements.get('#entry-dialog').innerHTML,/first set/);
+  assert.match(restored.elements.get('#entry-dialog').innerHTML,/32,5/);
 });
 test('new workout defaults use the previous completed exercise values', () => {
   const app=createApp();

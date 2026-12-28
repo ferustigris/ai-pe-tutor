@@ -118,6 +118,11 @@ function validSnapshot(value){
     &&(!('entryDraft'in value)||value.entryDraft===null||validEntryDraft(value.entryDraft));
 }
 function validEntryDraft(d){
+  if(d?.kind==='workout')return ['monday','friday'].includes(d.day)
+    &&typeof d.date==='string'&&d.date.length<=10&&Array.isArray(d.rows)&&d.rows.length>0&&d.rows.length<=20
+    &&d.rows.every(r=>!!ex(r.exercise)&&Number.isFinite(r.weight)&&r.weight>=0&&r.weight<=2000
+      &&Array.isArray(r.reps)&&r.reps.length>0&&r.reps.length<=30&&r.reps.every(validRep)&&typeof r.done==='boolean'
+      &&(r.setWeights==null||Array.isArray(r.setWeights)&&r.setWeights.length===r.reps.length&&r.setWeights.every(w=>Number.isFinite(w)&&w>=0&&w<=2000)));
   if(d?.kind==='training')return ['monday','friday','other'].includes(d.day)
     &&typeof d.date==='string'&&d.date.length<=10&&Array.isArray(d.rows)&&d.rows.length>0&&d.rows.length<=20
     &&d.rows.every(r=>!!ex(r.exercise)&&['weight','setWeights','reps','note'].every(k=>typeof r[k]==='string'&&r[k].length<=4000));
@@ -419,32 +424,38 @@ const workoutFields={weight:{label:'Вес, кг',min:0,max:2000,step:0.1},sets:
 function workoutRepButtons(row,index){
   return row.reps.map((reps,set)=>`<button class="metric-edit" data-inline="${index}:reps:${set}" aria-label="Изменить повторы, подход ${set+1}: ${esc(ex(row.exercise).name)}"><small>Подход ${set+1}</small><b>${fmt(reps)}</b></button>`).join('');
 }
-function workoutPage(){
-  const date=new Date().toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'});
-  const choices=`<div class="workout-choices" aria-label="Выбор тренировки">${['monday','friday'].map(d=>`<button class="day-choice ${workoutDay===d?'chosen':''}" data-workout-day="${d}" aria-pressed="${workoutDay===d}">${dayName(d)}</button>`).join('')}</div>`;
-  const head=`<div class="page-head workout-head"><div class="eyebrow">Сегодня · ${esc(date)}</div><h1>Тренировка</h1><p class="sub">${scheduledDay()?'План на сегодня. При необходимости выберите другой тренировочный день.':'Сегодня нет тренировки по расписанию. Выберите план для занятия.'}</p></div>`;
-  if(!workoutDay)return head+choices+`<section class="panel workout-empty"><div class="empty">Выберите понедельник или пятницу, чтобы открыть упражнения.</div></section>`;
-  if(workoutSaved)return head+choices+`<section class="panel workout-success"><div class="eyebrow">Готово</div><h2>Тренировка сохранена</h2><p class="sub">В журнал добавлены выполненные упражнения.</p><div class="dialog-actions"><button class="ghost" data-action="new-workout">Начать заново</button><button class="secondary" data-page="log">Открыть журнал</button></div></section>`;
-  const completed=workoutDraft.filter(a=>a.done).length;
-  return head+choices+`<section class="workout-panel"><div class="workout-progress"><div><h2>План · ${dayName(workoutDay)}</h2><p class="sub">Отметьте выполненные упражнения. Нажмите на число, чтобы изменить его.</p></div><strong id="workout-count">${completed} / ${workoutDraft.length}</strong></div>
-    <div class="progress-track"><div id="workout-bar" style="width:${workoutDraft.length?100*completed/workoutDraft.length:0}%"></div></div>
-    <div class="workout-list">${workoutDraft.map((a,i)=>`<article class="workout-row ${a.done?'done':''}"><label class="workout-check"><input type="checkbox" data-workout-check="${i}" ${a.done?'checked':''} aria-label="Выполнено: ${esc(ex(a.exercise).name)}"><span aria-hidden="true">✓</span></label>
+function workoutPanel(rows,day,journal=false){
+  const completed=rows.filter(a=>a.done).length, prefix=journal?'journal':'workout';
+  return `<section class="workout-panel"><div class="workout-progress"><div><h2>План · ${dayName(day)}</h2><p class="sub">Отметьте выполненные упражнения. Нажмите на число, чтобы изменить его.</p></div><strong id="${prefix}-count">${completed} / ${rows.length}</strong></div>
+    <div class="progress-track"><div id="${prefix}-bar" style="width:${rows.length?100*completed/rows.length:0}%"></div></div>
+    <div class="workout-list">${rows.map((a,i)=>`<article class="workout-row ${a.done?'done':''}"><label class="workout-check"><input type="checkbox" data-workout-check="${i}" ${a.done?'checked':''} aria-label="Выполнено: ${esc(ex(a.exercise).name)}"><span aria-hidden="true">✓</span></label>
       <div class="workout-name"><b>${esc(ex(a.exercise).name)}</b><small>${esc(ex(a.exercise).es)}</small></div>
       <div class="workout-metrics">${['weight','sets'].map(field=>`<button class="metric-edit" data-inline="${i}:${field}" aria-label="Изменить ${workoutFields[field].label}: ${esc(ex(a.exercise).name)}"><small>${field==='weight'&&a.exercise==='pull'?'Доп. вес, кг':workoutFields[field].label}</small><b>${fmt(field==='sets'?a.reps.length:a.weight)}</b></button>`).join('')}
       <div class="workout-reps" role="group" aria-label="Повторы по подходам: ${esc(ex(a.exercise).name)}"><small>Повторы по подходам</small><div class="workout-rep-buttons">${workoutRepButtons(a,i)}</div></div></div></article>`).join('')}</div>
-    <div class="workout-footer"><p class="sub">В журнал попадут только отмеченные упражнения.</p><div class="workout-footer-actions"><button class="ghost" data-action="reset-workout">Сбросить</button><button class="save-workout" data-action="save-workout" ${completed?'':'disabled'}>${icon('bar')} Сохранить тренировку</button></div></div></section>`;
+    <div class="workout-footer"><p class="sub">В журнал попадут только отмеченные упражнения.</p><div class="workout-footer-actions"><button class="ghost" data-action="${journal?'reset-journal-workout':'reset-workout'}">Сбросить</button><button class="save-workout" data-action="${journal?'save-journal-workout':'save-workout'}" ${completed?'':'disabled'}>${icon('bar')} Сохранить тренировку</button></div></div></section>`;
 }
-function updateWorkoutProgress(){
-  const count=workoutDraft.filter(a=>a.done).length;
-  const label=document.querySelector('#workout-count'), bar=document.querySelector('#workout-bar'), button=document.querySelector('[data-action="save-workout"]');
-  if(label)label.textContent=count+' / '+workoutDraft.length;
-  if(bar)bar.style.width=(workoutDraft.length?100*count/workoutDraft.length:0)+'%';
+function workoutPage(){
+  const date=new Date().toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'});
+  const choices=`<div class="workout-choices" aria-label="Выбор тренировки">${['monday','friday'].map(d=>`<button class="day-choice ${workoutDay===d?'chosen':''}" data-workout-day="${d}" aria-pressed="${workoutDay===d}">${dayName(d)}</button>`).join('')}</div>`;
+  const head=`<div class="page-head workout-head"><div class="eyebrow">Сегодня · ${esc(date)}</div><h1>Тренировка</h1><p class="sub">${scheduledDay()?'План на сегодня. При необходимости выберите другой тренировочный день.':'Сегодня нет тренировки по расписанию. Выберите тренировочный день.'}</p></div>`;
+  if(!workoutDay)return head+choices+`<section class="panel workout-empty"><div class="empty">Выберите понедельник или пятницу, чтобы открыть упражнения.</div></section>`;
+  if(workoutSaved)return head+choices+`<section class="panel workout-success"><div class="eyebrow">Готово</div><h2>Тренировка сохранена</h2><p class="sub">В журнал добавлены выполненные упражнения.</p><div class="dialog-actions"><button class="ghost" data-action="new-workout">Начать заново</button><button class="secondary" data-page="log">Открыть журнал</button></div></section>`;
+  return head+choices+workoutPanel(workoutDraft,workoutDay);
+}
+function updateWorkoutProgress(journal=false){
+  const rows=journal?entryDraft.rows:workoutDraft, prefix=journal?'journal':'workout';
+  const count=rows.filter(a=>a.done).length;
+  const root=journal?document.querySelector('#entry-dialog'):document;
+  const label=root.querySelector('#'+prefix+'-count'), bar=root.querySelector('#'+prefix+'-bar');
+  const button=root.querySelector('[data-action="'+(journal?'save-journal-workout':'save-workout')+'"]');
+  if(label)label.textContent=count+' / '+rows.length;
+  if(bar)bar.style.width=(rows.length?100*count/rows.length:0)+'%';
   if(button)button.disabled=!count;
 }
 function workoutMetricValue(a,field,set){
   return field==='sets'?a.reps.length:field==='reps'?a.reps[set]:a.weight;
 }
-function applyWorkoutMetric(a,field,value,set,originalReps=a?.reps){
+function applyWorkoutMetric(a,field,value,set,originalReps=a?.reps,journal=false){
   const meta=workoutFields[field];
   if(!a||!meta||!Number.isFinite(value)||value<meta.min||value>meta.max||(field!=='weight'&&!Number.isInteger(value)))return false;
   if(field==='reps'&&(!Number.isInteger(set)||set<0||set>=a.reps.length))return false;
@@ -452,15 +463,17 @@ function applyWorkoutMetric(a,field,value,set,originalReps=a?.reps){
     if(field==='sets')a.reps=Array.from({length:value},(_,i)=>originalReps[i]??originalReps.at(-1));
     else if(field==='reps')a.reps[set]=value;
     else a.weight=value;
-    a.changed=true;workoutModified=true;persistLocal();
+    if(field==='weight'||field==='sets')delete a.setWeights;
+    a.changed=true;if(!journal)workoutModified=true;persistLocal();
   }
   return true;
 }
 function editWorkoutMetric(button){
-  const [index,field,setIndex]=button.dataset.inline.split(':'), a=workoutDraft[Number(index)], meta=workoutFields[field];
+  const journal=!!button.closest('#entry-dialog');
+  const [index,field,setIndex]=button.dataset.inline.split(':'), a=(journal?entryDraft?.rows:workoutDraft)?.[Number(index)], meta=workoutFields[field];
   if(!a||!meta)return;
   const set=Number(setIndex), original=workoutMetricValue(a,field,set), originalReps=[...a.reps];
-  const originalChanged=a.changed, originalModified=workoutModified;
+  const originalChanged=a.changed, originalModified=workoutModified, originalWeights=a.setWeights?[...a.setWeights]:null;
   const repButtons=button.closest('.workout-metrics').querySelector('.workout-rep-buttons');
   const input=document.createElement('input');
   input.type='number';input.min=meta.min;input.max=meta.max;input.step=meta.step;input.value=original;
@@ -468,7 +481,7 @@ function editWorkoutMetric(button){
   let cancel=false;
   input.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key==='Escape'){e.preventDefault();cancel=e.key==='Escape';input.blur();}});
   input.addEventListener('input',()=>{
-    if(input.checkValidity()&&applyWorkoutMetric(a,field,input.valueAsNumber,set,originalReps)&&field==='sets'){
+    if(input.checkValidity()&&applyWorkoutMetric(a,field,input.valueAsNumber,set,originalReps,journal)&&field==='sets'){
       repButtons.innerHTML=workoutRepButtons(a,index);
     }
   });
@@ -479,9 +492,10 @@ function editWorkoutMetric(button){
       if(field==='weight')a.weight=original;
       else a.reps=originalReps;
       if(originalChanged===undefined)delete a.changed;else a.changed=originalChanged;
+      if(originalWeights)a.setWeights=originalWeights;
       workoutModified=originalModified;
       persistLocal();
-    }else if(!input.checkValidity()||!applyWorkoutMetric(a,field,n,set,originalReps))toast('Проверьте значение');
+    }else if(!input.checkValidity()||!applyWorkoutMetric(a,field,n,set,originalReps,journal))toast('Проверьте значение');
     if(field==='sets'&&a.reps.length!==previousCount)repButtons.innerHTML=workoutRepButtons(a,index);
     button.querySelector('b').textContent=fmt(workoutMetricValue(a,field,set));
     input.replaceWith(button);
@@ -531,63 +545,66 @@ function logPage(){
 }
 function renderContent(){document.querySelector('#content').innerHTML=({workout:workoutPage,overview,log:logPage,plan:planPage}[page])();}
 function today(){const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');}
-function trainingRow(exercise,day){
-  const p=plan[day]?.find(a=>a[0]===exercise), old=previousEntry(exercise,day);
-  return {exercise,weight:String(old?.weight??p?.[1]??0),setWeights:old?.setWeights?.join('; ')||'',
-    reps:(old?.reps||Array(p?.[2]||3).fill(p?.[3]||8)).join(', '),note:''};
+function makeJournalWorkout(day,date=today()){
+  return {kind:'workout',day,date,rows:makeWorkout(day)};
 }
-function trainingFromPlan(day){
-  const ids=(plan[day]||[]).map(a=>a[0]);
-  return (ids.length?ids:['bench']).map(id=>trainingRow(id,day));
+function migrateJournalDraft(old,day){
+  if(old?.kind==='workout')return old;
+  const d=['monday','friday'].includes(old?.day)?old.day:day;
+  const draft=makeJournalWorkout(d,old?.date||today());
+  if(old?.exercise&&!old.editingId){
+    const reps=String(old.reps||'').split(/[,;–\-\s]+/).filter(Boolean).map(Number);
+    const weights=old.setWeights?.trim()?old.setWeights.split(';').map(w=>Number(w.trim().replace(',','.'))):null;
+    const row={exercise:old.exercise,weight:Number(old.weight),reps,done:true,note:old.note||'',...(weights?{setWeights:weights}:{})};
+    if(validRecord({id:'draft',day:d,date:null,source:'manual',...row}))draft.rows=[row];
+  }
+  if(old?.kind==='training'&&Array.isArray(old.rows)){
+    const rows=old.rows.map(r=>{
+      const reps=r.reps.split(/[,;–\-\s]+/).filter(Boolean).map(Number);
+      const weights=r.setWeights.trim()?r.setWeights.split(';').map(w=>Number(w.trim().replace(',','.'))):null;
+      return {exercise:r.exercise,weight:Number(r.weight),reps,done:true,...(weights?{setWeights:weights}:{}),...(r.note?{note:r.note}:{})};
+    });
+    if(rows.length&&rows.every(r=>validRecord({id:'draft',day:d,date:null,source:'manual',...r})))draft.rows=rows;
+  }
+  return draft;
 }
-function trainingRowsHtml(rows){
-  return rows.map((r,i)=>`<section class="training-row" data-training-row>
-    <div class="training-row-head"><b>Упражнение ${i+1}</b><button type="button" class="iconbtn" data-action="remove-training-row" data-index="${i}" aria-label="Удалить упражнение ${i+1}" ${rows.length===1?'disabled':''}>${icon('trash',17)}</button></div>
-    <label class="field">Упражнение<select class="select" data-row-field="exercise">${exercises.map(e=>`<option value="${e.id}" ${r.exercise===e.id?'selected':''}>${e.name}</option>`).join('')}</select></label>
-    <div class="form-grid"><label class="field">Вес, кг<input type="number" min="0" max="2000" step="0.1" required data-row-field="weight" value="${esc(r.weight)}"></label>
-    <label class="field">Повторы по подходам<input required data-row-field="reps" value="${esc(r.reps)}" placeholder="8, 8, 7"></label></div>
-    <label class="field">Вес по подходам, если менялся<input data-row-field="setWeights" value="${esc(r.setWeights)}" placeholder="27; 23; 23"></label>
-    <label class="field">Заметка<input data-row-field="note" maxlength="4000" value="${esc(r.note)}"></label>
-  </section>`).join('');
+function renderJournalWorkout(){
+  const dlg=document.querySelector('#entry-dialog'), draft=entryDraft;
+  dlg.innerHTML=`<div class="dialog-head"><h2>Добавить тренировку</h2><button class="iconbtn" data-action="close-entry" aria-label="Закрыть">${icon('close',18)}</button></div>
+    <div class="journal-workout-meta"><div class="field">День тренировки<div class="workout-choices">${['monday','friday'].map(d=>`<button class="day-choice ${draft.day===d?'chosen':''}" data-journal-day="${d}" aria-pressed="${draft.day===d}">${dayName(d)}</button>`).join('')}</div></div>
+    <label class="field">Дата<input type="date" id="journal-workout-date" value="${esc(draft.date)}" required></label></div>
+    ${workoutPanel(draft.rows,draft.day,true)}
+    <div class="dialog-actions"><button class="ghost" data-action="close-entry">Закрыть</button></div>`;
 }
 function openTraining(day='monday'){
   editing=null;
-  const old=entryDraft;
-  const d=old?.day||day;
-  const draft=old?.kind==='training'?old:{kind:'training',day:d,date:old?.date??today(),
-    rows:old&&old.exercise?[{exercise:old.exercise,weight:old.weight,setWeights:old.setWeights,reps:old.reps,note:old.note}]:trainingFromPlan(d)};
-  entryDraft=draft;
-  const dlg=document.querySelector('#entry-dialog');
-  dlg.innerHTML=`<div class="dialog-head"><h2>Новая тренировка</h2><button class="iconbtn" data-action="close-entry" aria-label="Закрыть">${icon('close',18)}</button></div>
-    <form id="training-form"><div class="form-grid"><label class="field">День<select class="select" name="day">${['monday','friday','other'].map(v=>`<option value="${v}" ${v===draft.day?'selected':''}>${dayName(v)}</option>`).join('')}</select></label>
-    <label class="field">Дата<input type="date" name="date" required value="${esc(draft.date)}"></label></div>
-    <div class="training-tools"><button type="button" class="ghost" data-action="fill-training">Подставить план</button></div>
-    <div id="training-rows">${trainingRowsHtml(draft.rows)}</div>
-    <button type="button" class="ghost" data-action="add-training-row" ${draft.rows.length>=20?'disabled':''}>${icon('plus',17)} Добавить упражнение</button>
-    <div class="dialog-actions"><button type="button" class="ghost" data-action="close-entry">Закрыть</button><button type="submit" class="secondary">Сохранить тренировку</button></div></form>`;
-  dlg.showModal();
+  entryDraft=migrateJournalDraft(entryDraft,['monday','friday'].includes(day)?day:'monday');
+  renderJournalWorkout();
+  document.querySelector('#entry-dialog').showModal();
 }
-function captureTrainingDraft(form){
-  const rows=[...form.querySelectorAll('[data-training-row]')].map(row=>Object.fromEntries(
-    ['exercise','weight','setWeights','reps','note'].map(key=>[key,String(row.querySelector('[data-row-field="'+key+'"]').value)])));
-  entryDraft={kind:'training',day:form.elements.day.value,date:form.elements.date.value,rows};
-  persistLocal();
-  const button=document.querySelector('.header-actions [data-action="add"]');
-  if(button?.lastChild)button.lastChild.textContent=' Продолжить запись';
-  return entryDraft;
+function chooseJournalWorkout(day){
+  if(!['monday','friday'].includes(day)||entryDraft?.kind!=='workout'||entryDraft.day===day)return;
+  const change=()=>{entryDraft=makeJournalWorkout(day,entryDraft.date);persistLocal();renderJournalWorkout();};
+  if(entryDraft.rows.some(r=>r.done||r.changed))confirmAction('Сменить план и сбросить изменения в форме?',change);
+  else change();
 }
-function refreshTrainingRows(form){
-  form.querySelector('#training-rows').innerHTML=trainingRowsHtml(entryDraft.rows);
-  form.querySelector('[data-action="add-training-row"]').disabled=entryDraft.rows.length>=20;
-  persistLocal();
-}
-function trainingRecords(draft){
-  return draft.rows.map(row=>{
-    const reps=row.reps.split(/[,;–\-\s]+/).filter(Boolean).map(Number);
-    const weights=row.setWeights.trim()?row.setWeights.split(';').map(s=>s.trim()?Number(s.trim().replace(',','.')):NaN):null;
-    return {id:crypto.randomUUID(),exercise:row.exercise,day:draft.day,date:draft.date||null,weight:Number(row.weight),
-      reps,note:row.note,source:'manual',...(weights?{setWeights:weights}:{})};
+function resetJournalWorkout(){
+  if(entryDraft?.kind!=='workout')return;
+  confirmAction('Сбросить отметки и изменения в форме?',()=>{
+    entryDraft=makeJournalWorkout(entryDraft.day,entryDraft.date);persistLocal();renderJournalWorkout();
   });
+}
+function saveJournalWorkout(){
+  if(entryDraft?.kind!=='workout')return;
+  const date=document.querySelector('#journal-workout-date')?.value||entryDraft.date;
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){toast('Укажите дату тренировки');return;}
+  const entries=entryDraft.rows.filter(r=>r.done).map(r=>({id:crypto.randomUUID(),exercise:r.exercise,
+    day:entryDraft.day,date,weight:r.weight,reps:[...r.reps],note:r.note||'',source:'manual',
+    ...(r.setWeights?{setWeights:[...r.setWeights]}:{})}));
+  if(!entries.length||!entries.every(validRecord)){toast('Проверьте показатели тренировки');return;}
+  records.push(...entries);entryDraft=null;
+  const ok=save();document.querySelector('#entry-dialog').close();renderContent();
+  if(ok)toast(session.user?'Тренировка отправлена на синхронизацию':'Тренировка сохранена в демо');
 }
 function openEntry(id=null,day='monday'){
   if(!id){openTraining(day);return;}
@@ -653,6 +670,7 @@ document.addEventListener('click',e=>{
   if(menu?.open&&!e.target.closest('.mobile-menu'))menu.open=false;
   const b=e.target.closest('button');if(!b)return;
   if(b.closest('.mobile-menu')&&b.dataset.action)menu.open=false;
+  if(b.dataset.journalDay){chooseJournalWorkout(b.dataset.journalDay);return;}
   if(b.dataset.workoutDay){chooseWorkout(b.dataset.workoutDay);return;}
   if(b.dataset.inline){editWorkoutMetric(b);return;}
   if(b.dataset.authMode){openAuth(b.dataset.authMode);return;}
@@ -668,6 +686,8 @@ document.addEventListener('click',e=>{
       }).finally(()=>{b.disabled=false;});break;
     }
     case 'save-workout':saveWorkout();break;
+    case 'save-journal-workout':saveJournalWorkout();break;
+    case 'reset-journal-workout':resetJournalWorkout();break;
     case 'reset-workout':confirmWorkoutReset();break;
     case 'new-workout':resetWorkout(workoutDay);persistLocal();renderContent();break;
     case 'signin':window.journalAuth?.signIn();break;
@@ -681,23 +701,6 @@ document.addEventListener('click',e=>{
       });break;
     }
     case 'add':openEntry(null,b.dataset.day||scheduledDay()||'monday');break;
-    case 'add-training-row':
-    case 'remove-training-row':
-    case 'fill-training':{
-      const form=b.closest('#training-form');if(!form)break;
-      const draft=captureTrainingDraft(form);
-      if(b.dataset.action==='add-training-row'){
-        if(draft.rows.length>=20)break;
-        const next=(plan[draft.day]||[]).map(a=>a[0]).find(id=>!draft.rows.some(r=>r.exercise===id));
-        draft.rows.push(trainingRow(next||exercises[0].id,draft.day));refreshTrainingRows(form);
-      }else if(b.dataset.action==='remove-training-row'){
-        if(draft.rows.length>1){draft.rows.splice(Number(b.dataset.index),1);refreshTrainingRows(form);}
-      }else{
-        const fill=()=>{draft.rows=trainingFromPlan(draft.day);refreshTrainingRows(form);};
-        confirmAction('Заменить упражнения в форме упражнениями из плана?',fill);
-      }
-      break;
-    }
     case 'close-entry':document.querySelector('#entry-dialog').close();break;
     case 'cancel-confirm':document.querySelector('#confirm-dialog').close();pendingConfirm=null;break;
     case 'confirm':document.querySelector('#confirm-dialog').close();if(pendingConfirm){const f=pendingConfirm;pendingConfirm=null;f();}break;
@@ -714,29 +717,23 @@ document.addEventListener('keydown',e=>{
 document.addEventListener('input',e=>{
   const form=e.target.closest('#entry-form');
   if(form)captureEntryDraft(form);
-  const training=e.target.closest('#training-form');
-  if(training)captureTrainingDraft(training);
+  if(e.target.id==='journal-workout-date'&&entryDraft?.kind==='workout'){
+    entryDraft.date=e.target.value;persistLocal();
+  }
 });
 document.addEventListener('change',async e=>{
   const t=e.target;
   if(t.matches('[data-workout-check]')){
-    const a=workoutDraft[Number(t.dataset.workoutCheck)];
-    if(a){a.done=t.checked;workoutModified=true;persistLocal();t.closest('.workout-row').classList.toggle('done',a.done);updateWorkoutProgress();}
+    const journal=!!t.closest('#entry-dialog');
+    const a=(journal?entryDraft?.rows:workoutDraft)?.[Number(t.dataset.workoutCheck)];
+    if(a){a.done=t.checked;if(!journal)workoutModified=true;persistLocal();t.closest('.workout-row').classList.toggle('done',a.done);updateWorkoutProgress(journal);}
   }
   if(t.matches('[data-overview-metric]')){overviewMetric=t.value;document.querySelector('#chart-body').innerHTML=generalChart();}
   if(t.matches('[data-overview-day]')){overviewDay=t.value;document.querySelector('#chart-body').innerHTML=generalChart();}
   if(t.matches('[data-overview-period]')){overviewPeriod=t.value;document.querySelector('#chart-body').innerHTML=generalChart();}
   if(t.matches('[data-filter]')){filter=t.value;renderContent();}
   if(t.matches('[data-log-day]')){logDay=t.value;renderContent();}
-  const training=t.closest('#training-form');
-  if(training){
-    const draft=captureTrainingDraft(training);
-    if(t.matches('[data-row-field="exercise"]')){
-      const row=t.closest('[data-training-row]');
-      const index=[...training.querySelectorAll('[data-training-row]')].indexOf(row);
-      if(index>=0){draft.rows[index]=trainingRow(t.value,draft.day);refreshTrainingRows(training);}
-    }
-  }
+  if(t.id==='journal-workout-date'&&entryDraft?.kind==='workout'){entryDraft.date=t.value;persistLocal();}
   if(t.closest('#entry-form')&&(t.name==='exercise'||t.name==='day')){
     const f=t.form,d=f.elements.day.value,id=f.elements.exercise.value,p=plan[d]?.find(a=>a[0]===id);
     if(p){f.elements.weight.value=p[1];f.elements.reps.value=Array(p[2]).fill(p[3]).join(', ');}
@@ -758,18 +755,6 @@ document.addEventListener('submit',e=>{
       if(result.ok && mode!=='reset')document.querySelector('#auth-dialog').close();
       else document.querySelector('#auth-error').textContent=result.message;
     }).finally(()=>{button.disabled=false;});
-    return;
-  }
-  if(e.target.id==='training-form'){
-    e.preventDefault();
-    const draft=captureTrainingDraft(e.target), entries=trainingRecords(draft);
-    if(!/^\d{4}-\d{2}-\d{2}$/.test(draft.date)||draft.rows.some(r=>!r.weight.trim()||!r.reps.trim())||!entries.every(validRecord)){
-      toast('Проверьте дату, вес и повторы во всех упражнениях');return;
-    }
-    records.push(...entries);entryDraft=null;
-    const ok=save();document.querySelector('#entry-dialog').close();renderContent();
-    const add=document.querySelector('.header-actions [data-action="add"]');if(add?.lastChild)add.lastChild.textContent=' Добавить запись';
-    if(ok)toast(session.user?'Тренировка отправлена на синхронизацию':'Тренировка сохранена в демо');
     return;
   }
   if(e.target.id!=='entry-form')return;e.preventDefault();

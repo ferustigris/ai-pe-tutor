@@ -43,3 +43,8 @@ dialog:has(#training-form){width:min(620px,calc(100vw - 28px));max-height:calc(1
 .training-row-head{margin-bottom:10px}.training-row-head b{font-size:15px}.training-row .field:last-child{margin-bottom:0}
 #training-form>.ghost{margin-top:4px}
 @media(max-width:700px){.log-add{width:100%}.training-row{padding:12px}dialog:has(#training-form){padding:16px}}
+#entry-dialog:has(.journal-workout-meta){width:min(1050px,calc(100vw - 28px));max-height:calc(100dvh - 28px);overflow:auto}
+.journal-workout-meta{display:grid;grid-template-columns:1fr minmax(150px,220px);gap:14px;align-items:start}
+.journal-workout-meta .workout-choices{margin:0}
+#entry-dialog .workout-panel{padding:18px}
+@media(max-width:600px){.journal-workout-meta{grid-template-columns:1fr;gap:4px}#entry-dialog .workout-panel{padding:12px}}
