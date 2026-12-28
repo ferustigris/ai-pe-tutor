@@ -3,9 +3,12 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync(require('node:path').join(__dirname, '../app.js'), 'utf8');
+const cloudSource = fs.readFileSync(require('node:path').join(__dirname, '../cloud.js'), 'utf8')
+  .replace(/^import .*;\n/gm,'').replace(/\ninit\(\);\s*$/,'\n');
 
 function createApp(saved = null, localSaved = null) {
   const elements = new Map();
+  const listeners = new Map();
   const storage = new Map(saved ? [['training-journal-v1', saved]] : []);
   if(localSaved)storage.set('training-journal-local-v1-guest',JSON.stringify(localSaved));
   const document = {
@@ -13,14 +16,37 @@ function createApp(saved = null, localSaved = null) {
       if (!elements.has(selector)) elements.set(selector, {innerHTML:'', close(){}, showModal(){}});
       return elements.get(selector);
     },
-    addEventListener() {}
+    addEventListener(type,handler) {
+      if(!listeners.has(type))listeners.set(type,[]);
+      listeners.get(type).push(handler);
+    }
   };
   const window = {};
   const context = vm.createContext({document, window, localStorage:{
     getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,String(v))
   }, structuredClone, setTimeout, console, crypto:require('node:crypto')});
   vm.runInContext(source, context);
-  return {run:code=>vm.runInContext(code,context), elements, storage, ui:window.journalApp};
+  return {run:code=>vm.runInContext(code,context),dispatch:(type,event)=>listeners.get(type)?.forEach(fn=>fn(event)),
+    elements,storage,ui:window.journalApp};
+}
+function createCloud(appUI,remote){
+  const writes=[];
+  const user={uid:'alice',displayName:'Alice',email:'alice@example.test'};
+  const api={
+    collection:(_db,...path)=>path.join('/'),
+    doc:(ref,...path)=>[...(typeof ref==='string'?[ref]:[]),...path].join('/'),
+    getDocsFromServer:async()=>({docs:remote.records.map(record=>({id:record.id,data:()=>record}))}),
+    getDocFromServer:async()=>({exists:()=>!!remote.plan,data:()=>({value:JSON.stringify(remote.plan)})}),
+    onSnapshot:()=>()=>{},
+    writeBatch:()=>({
+      set:(ref,value)=>writes.push({type:'set',ref,value}),
+      delete:ref=>writes.push({type:'delete',ref}),
+      commit:async()=>{}
+    })
+  };
+  const context=vm.createContext({...api,window:{journalApp:appUI,testUser:user},structuredClone,setTimeout,clearTimeout,console});
+  vm.runInContext(cloudSource,context);
+  return {user,writes,load:()=>vm.runInContext('auth={currentUser:window.testUser};db={};loadUser(window.testUser)',context),waitForWrites:()=>vm.runInContext('active.queue',context)};
 }
 test('guest starts with fictional demo and never loads private local history', () => {
   const app=createApp('[{"id":"private"}]');
@@ -74,13 +100,29 @@ test('workout saves only checked exercises with edited values once', () => {
 });
 test('guest edits and unfinished workout are saved locally and restored', () => {
   const app=createApp();
-  app.run('toast=()=>{}; records.push({...initial[0],id:"local-entry",source:"manual"}); resetWorkout("monday"); workoutDraft[0].weight=27.5; workoutDraft[0].done=true; persistLocal()');
+  app.run('toast=()=>{}; records.push({...initial[0],id:"local-entry",source:"manual"}); resetWorkout("monday")');
+  app.run("applyWorkoutMetric(workoutDraft[0],'weight',27.5); workoutDraft[0].done=true; workoutModified=true; persistLocal()");
   const snapshot=JSON.parse(app.storage.get('training-journal-local-v1-guest'));
   assert.equal(snapshot.records.some(r=>r.id==='local-entry'),true);
   const restored=createApp(null,snapshot);
   assert.equal(restored.ui.getData().records.some(r=>r.id==='local-entry'),true);
   assert.equal(restored.run('workoutDraft[0].weight'),27.5);
   assert.equal(restored.run('workoutDraft[0].done'),true);
+});
+test('typing in an entry immediately saves a resumable local draft', () => {
+  const app=createApp();
+  const form={elements:{
+    exercise:{value:'bench'},day:{value:'monday'},date:{value:'2026-12-28'},
+    weight:{value:'32.5'},setWeights:{value:''},reps:{value:'8, 7'},note:{value:'first set'}
+  }};
+  app.dispatch('input',{target:{closest:selector=>selector==='#entry-form'?form:null}});
+  const snapshot=JSON.parse(app.storage.get('training-journal-local-v1-guest'));
+  assert.equal(snapshot.entryDraft.note,'first set');
+  assert.equal(snapshot.entryDraft.weight,'32.5');
+  const restored=createApp(null,snapshot);
+  restored.run('openEntry()');
+  assert.match(restored.elements.get('#entry-dialog').innerHTML,/value="32\.5"/);
+  assert.match(restored.elements.get('#entry-dialog').innerHTML,/first set/);
 });
 test('new workout defaults use the previous completed exercise values', () => {
   const app=createApp();
@@ -109,6 +151,27 @@ test('account cache applies local edits and deletions without restoring stale va
   );
   assert.equal(result.records.some(r=>r.id==='removed'),false);
   assert.equal(result.records.find(r=>r.id==='shared').weight,30);
+});
+test('sign-in uploads guest edits and restores a newer guest workout draft', async () => {
+  const app=createApp();
+  const guestRecord={id:'guest-entry',exercise:'bench',day:'monday',weight:32.5,reps:[8,7],date:'2026-12-28',source:'manual'};
+  const accountRecord={id:'account-entry',exercise:'row',day:'monday',weight:14,reps:[10],date:'2026-12-21',source:'manual'};
+  const remoteRecord={id:'remote-entry',exercise:'pull',day:'monday',weight:0,reps:[5],date:'2026-12-14',source:'manual'};
+  app.run(`records.push(${JSON.stringify(guestRecord)});plan.monday[0][1]=32.5;resetWorkout('monday');applyWorkoutMetric(workoutDraft[0],'weight',32.5);workoutDraft[0].done=true;workoutModified=true;persistLocal()`);
+  const defaultPlan=JSON.parse(app.run('JSON.stringify(defaultPlan)'));
+  app.ui.setSession({uid:'alice'}, {records:[accountRecord],plan:defaultPlan}, 'Синхронизировано');
+  app.run("resetWorkout('monday');applyWorkoutMetric(workoutDraft[0],'weight',15)");
+  app.ui.setSession(null,null,'Демо',true);
+  const cloud=createCloud(app.ui,{records:[remoteRecord],plan:defaultPlan});
+  await cloud.load();
+  await cloud.waitForWrites();
+  const current=app.ui.getData();
+  assert.deepEqual(Array.from(current.records,r=>r.id),['remote-entry','account-entry','guest-entry']);
+  assert.equal(current.plan.monday[0][1],32.5);
+  assert.equal(app.run('workoutDraft[0].weight'),32.5);
+  assert.equal(app.run('workoutDraft[0].done'),true);
+  assert.equal(cloud.writes.some(w=>w.ref.endsWith('/guest-entry')),true);
+  assert.equal(cloud.writes.some(w=>w.ref.endsWith('/settings/plan')),true);
 });
 test('validation and mixed set volume', () => {
   const app=createApp();

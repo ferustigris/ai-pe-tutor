@@ -49,7 +49,7 @@ const total = r => r.reps.reduce((a,b)=>a+b,0);
 let records=structuredClone(initial);
 let session={user:null,status:'Демо',configured:false};
 function scheduledDay(date=new Date()){return ({1:'monday',5:'friday'})[date.getDay()]||null;}
-let workoutDay=scheduledDay(), workoutDraft=[], workoutSaved=false;
+let workoutDay=scheduledDay(), workoutDraft=[], workoutSaved=false, workoutModified=false, entryDraft=null;
 function previousEntry(exercise,day){
   return records.filter(r=>r.exercise===exercise&&r.day===day&&r.source!=='demo')
     .sort((a,b)=>(a.date||'').localeCompare(b.date||'')||(a.sequence??0)-(b.sequence??0)).at(-1);
@@ -61,7 +61,7 @@ function makeWorkout(day){
       :{exercise,weight,sets,reps,done:false};
   }):[];
 }
-function resetWorkout(day=scheduledDay()){workoutDay=day;workoutDraft=makeWorkout(day);workoutSaved=false;}
+function resetWorkout(day=scheduledDay()){workoutDay=day;workoutDraft=makeWorkout(day);workoutSaved=false;workoutModified=false;}
 resetWorkout();
 let page='workout', selected='pull', filter='all', metric='reps', progressDay='all', editing=null, pendingConfirm=null;
 const storageKey='training-journal-v1';
@@ -70,7 +70,8 @@ function localKey(uid){return uid?localStorageKey+'-'+uid:localStorageKey+'-gues
 function localSnapshot(uid=session.user?.uid||null){
   const baseline=readSnapshot(uid)?.baseline;
   return {version:1,records:structuredClone(records),plan:structuredClone(plan),
-    workout:{day:workoutDay,draft:structuredClone(workoutDraft),saved:workoutSaved,date:today()},
+    workout:{day:workoutDay,draft:structuredClone(workoutDraft),saved:workoutSaved,modified:workoutModified,date:today()},
+    entryDraft:entryDraft?structuredClone(entryDraft):null,
     ...(baseline?{baseline}: {})};
 }
 function validSnapshot(value){
@@ -83,7 +84,14 @@ function validSnapshot(value){
     &&value.workout.draft.every(a=>!!ex(a.exercise)&&Number.isFinite(a.weight)&&a.weight>=0&&a.weight<=2000
       &&Number.isInteger(a.sets)&&a.sets>0&&a.sets<=30&&Number.isInteger(a.reps)&&a.reps>0&&a.reps<=1000
       &&typeof a.done==='boolean'&&(!('changed'in a)||typeof a.changed==='boolean'))
-    &&typeof value.workout.saved==='boolean'&&typeof value.workout.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value.workout.date);
+    &&typeof value.workout.saved==='boolean'&&(!('modified'in value.workout)||typeof value.workout.modified==='boolean')
+    &&typeof value.workout.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value.workout.date)
+    &&(!('entryDraft'in value)||value.entryDraft===null||validEntryDraft(value.entryDraft));
+}
+function validEntryDraft(d){
+  return !!d&&!!ex(d.exercise)&&['monday','friday','other'].includes(d.day)
+    &&['date','weight','setWeights','reps','note'].every(k=>typeof d[k]==='string'&&d[k].length<=4000)
+    &&(d.editingId===null||typeof d.editingId==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(d.editingId));
 }
 function readSnapshot(uid){
   try {
@@ -102,8 +110,10 @@ function persistLocal(uid=session.user?.uid||null){
 function restoreWorkout(saved){
   if(saved?.date===today()){
     workoutDay=saved.day;workoutDraft=structuredClone(saved.draft);workoutSaved=saved.saved;
+    workoutModified=saved.modified??(saved.saved||saved.draft.some(a=>a.done||a.changed));
   }else resetWorkout(scheduledDay());
 }
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 function mergeLocalData(remote,...locals){
   const byId=new Map((remote?.records||[]).map(r=>[r.id,r]));
   let nextPlan=remote?.plan||structuredClone(defaultPlan);
@@ -111,9 +121,9 @@ function mergeLocalData(remote,...locals){
     const current=new Map((local.records||[]).map(r=>[r.id,r]));
     if(local.baseline){
       const baseline=new Map(local.baseline.records.map(r=>[r.id,r]));
-      for(const [id,record] of current)if(record.source!=='demo'&&JSON.stringify(record)!==JSON.stringify(baseline.get(id)))byId.set(id,record);
+      for(const [id,record] of current)if(record.source!=='demo'&&!same(record,baseline.get(id)))byId.set(id,record);
       for(const id of baseline.keys())if(!current.has(id))byId.delete(id);
-      if(local.plan&&JSON.stringify(local.plan)!==JSON.stringify(local.baseline.plan||defaultPlan))nextPlan=local.plan;
+      if(local.plan&&!same(local.plan,local.baseline.plan||defaultPlan))nextPlan=local.plan;
     }else{
       for(const record of current.values())if(record.source!=='demo')byId.set(record.id,record);
       if(local.plan&&!same(local.plan,defaultPlan))nextPlan=local.plan;
@@ -158,6 +168,7 @@ function setSession(user,data,status,configured=true,localState=null){
   if(user)restoreWorkout(localState?.workout||local?.workout);
   else if(local){records=structuredClone(local.records);plan=structuredClone(local.plan);restoreWorkout(local.workout);}
   else resetWorkout(scheduledDay());
+  entryDraft=user?(localState?.entryDraft??local?.entryDraft??null):(local?.entryDraft??null);
   document.querySelector('#entry-dialog')?.close();
   document.querySelector('#confirm-dialog')?.close();
   persistLocal(user?.uid||null);
@@ -227,7 +238,7 @@ function shell(){
       </div>
     </aside>
     <main class="main"><header class="topbar"><div class="crumb">Журнал <span> / </span><strong>${title}</strong></div>
-      <div class="header-actions"><div id="account" class="account">${accountHtml()}</div><button class="primary" data-action="add">${icon('plus',18)} Добавить запись</button></div></header>
+      <div class="header-actions"><div id="account" class="account">${accountHtml()}</div><button class="primary" data-action="add">${icon('plus',18)} ${entryDraft?'Продолжить запись':'Добавить запись'}</button></div></header>
       <div class="content">${session.user?'':'<div class="demo-banner">Демо · вымышленные данные. Ваши изменения сохраняются на этом устройстве. Войдите, чтобы перенести их в личный журнал.</div>'}<div id="content"></div></div></main></div>
     <input type="file" id="import-file" accept=".json,application/json" hidden>`;
   renderContent();
@@ -286,19 +297,32 @@ function updateWorkoutProgress(){
   if(bar)bar.style.width=(workoutDraft.length?100*count/workoutDraft.length:0)+'%';
   if(button)button.disabled=!count;
 }
+function applyWorkoutMetric(a,field,value){
+  const meta=workoutFields[field];
+  if(!a||!meta||!Number.isFinite(value)||value<meta.min||value>meta.max||(field!=='weight'&&!Number.isInteger(value)))return false;
+  if(a[field]!==value){a[field]=value;a.changed=true;workoutModified=true;persistLocal();}
+  return true;
+}
 function editWorkoutMetric(button){
   const [index,field]=button.dataset.inline.split(':'), a=workoutDraft[Number(index)], meta=workoutFields[field];
   if(!a||!meta)return;
+  const original=a[field], originalChanged=a.changed, originalModified=workoutModified;
   const input=document.createElement('input');
   input.type='number';input.min=meta.min;input.max=meta.max;input.step=meta.step;input.value=a[field];
   input.className='metric-input';input.setAttribute('aria-label',meta.label);
   let cancel=false;
   input.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key==='Escape'){e.preventDefault();cancel=e.key==='Escape';input.blur();}});
+  input.addEventListener('input',()=>{
+    if(input.checkValidity())applyWorkoutMetric(a,field,input.valueAsNumber);
+  });
   input.addEventListener('blur',()=>{
     const n=input.valueAsNumber;
-    if(!cancel&&input.checkValidity()&&Number.isFinite(n)&&n>=meta.min&&n<=meta.max&&(field==='weight'||Number.isInteger(n))){
-      if(a[field]!==n){a[field]=n;a.changed=true;persistLocal();}
-    }else if(!cancel)toast('Проверьте значение');
+    if(cancel){
+      a[field]=original;
+      if(originalChanged===undefined)delete a.changed;else a.changed=originalChanged;
+      workoutModified=originalModified;
+      persistLocal();
+    }else if(!input.checkValidity()||!applyWorkoutMetric(a,field,n))toast('Проверьте значение');
     button.querySelector('b').textContent=fmt(a[field]);
     input.replaceWith(button);
   },{once:true});
@@ -306,7 +330,7 @@ function editWorkoutMetric(button){
 }
 function chooseWorkout(day){
   if(!['monday','friday'].includes(day)||day===workoutDay&&!workoutSaved)return;
-  const apply=()=>{resetWorkout(day);persistLocal();renderContent();};
+  const apply=()=>{resetWorkout(day);workoutModified=true;persistLocal();renderContent();};
   if(!workoutSaved&&workoutDraft.some(a=>a.done||a.changed))confirmAction('Сменить план и сбросить текущие отметки и изменения?',apply);
   else apply();
 }
@@ -314,7 +338,7 @@ function saveWorkout(){
   if(workoutSaved||!workoutDay||!workoutDraft.some(a=>a.done))return;
   const entries=workoutDraft.filter(a=>a.done).map(a=>({id:crypto.randomUUID(),exercise:a.exercise,day:workoutDay,date:today(),weight:a.weight,reps:Array(a.sets).fill(a.reps),note:'',source:'manual'}));
   if(!entries.every(validRecord)){toast('Проверьте показатели тренировки');return;}
-  records.push(...entries);workoutSaved=true;save();renderContent();
+  records.push(...entries);workoutSaved=true;workoutModified=true;save();renderContent();
   toast(session.user?'Тренировка отправлена на синхронизацию':'Тренировка сохранена в демо');
 }
 function planPage(){
@@ -370,23 +394,45 @@ function progressPage(){
 function renderContent(){document.querySelector('#content').innerHTML=({workout:workoutPage,overview,log:logPage,plan:planPage,progress:progressPage}[page])();}
 function today(){const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');}
 function openEntry(id=null,day='monday'){
-  editing=id;
-  const old=records.find(r=>r.id===id);
-  const exercise=old?.exercise||((page==='overview'||page==='progress')?selected:'bench');
-  const d=old?.day||day, p=plan[d]?.find(a=>a[0]===exercise);
+  const draft=id?null:entryDraft;
+  const draftId=draft?.editingId&&records.some(r=>r.id===draft.editingId)?draft.editingId:null;
+  editing=id||draftId;
+  const old=records.find(r=>r.id===editing);
+  const exercise=draft?.exercise||old?.exercise||((page==='overview'||page==='progress')?selected:'bench');
+  const d=draft?.day||old?.day||day, p=plan[d]?.find(a=>a[0]===exercise);
+  const date=draft?.date??(old?old.date||'':today());
+  const weight=draft?.weight??old?.weight??p?.[1]??0;
+  const setWeights=draft?.setWeights??old?.setWeights?.join('; ')??'';
+  const reps=draft?.reps??old?.reps.join(', ')??(p?Array(p[2]).fill(p[3]).join(', '):'');
+  const note=draft?.note??old?.note??'';
   const dlg=document.querySelector('#entry-dialog');
   dlg.innerHTML=`<div class="dialog-head"><h2>${old?'Редактировать запись':'Новая запись'}</h2><button class="iconbtn" data-action="close-entry" aria-label="Закрыть">${icon('close',18)}</button></div>
   <form id="entry-form">
     <label class="field">Упражнение${exerciseSelect(exercise,'name="exercise"')}</label>
     <div class="form-grid"><label class="field">День<select name="day" class="select">${['monday','friday','other'].map(v=>`<option value="${v}" ${v===d?'selected':''}>${dayName(v)}</option>`).join('')}</select></label>
-    <label class="field">Дата<input type="date" name="date" value="${old ? old.date||'' : today()}" ${old?.source==='history'?'':'required'}></label></div>
-    <label class="field">Вес, кг<input name="weight" type="number" min="0" max="2000" step="0.1" required value="${old?.weight??p?.[1]??0}"><span class="hint">Для подтягиваний укажите дополнительный вес, 0 — свой вес.</span></label>
-    <label class="field">Вес по подходам (необязательно)<input name="setWeights" value="${esc(old?.setWeights?.join('; ')||'')}" placeholder="27; 23; 23"><span class="hint">Если вес менялся, перечислите его через точку с запятой.</span></label>
-    <label class="field">Повторы по подходам<input name="reps" required value="${esc(old?.reps.join(', ')|| (p?Array(p[2]).fill(p[3]).join(', '):''))}" placeholder="8, 8, 7"><span class="hint">Введите фактические повторы через запятую.</span></label>
-    <label class="field">Заметка<textarea name="note" rows="2" maxlength="4000" placeholder="Техника, самочувствие, запас повторов">${esc(old?.note||'')}</textarea></label>
+    <label class="field">Дата<input type="date" name="date" value="${esc(date)}" ${old?.source==='history'?'':'required'}></label></div>
+    <label class="field">Вес, кг<input name="weight" type="number" min="0" max="2000" step="0.1" required value="${esc(weight)}"><span class="hint">Для подтягиваний укажите дополнительный вес, 0 — свой вес.</span></label>
+    <label class="field">Вес по подходам (необязательно)<input name="setWeights" value="${esc(setWeights)}" placeholder="27; 23; 23"><span class="hint">Если вес менялся, перечислите его через точку с запятой.</span></label>
+    <label class="field">Повторы по подходам<input name="reps" required value="${esc(reps)}" placeholder="8, 8, 7"><span class="hint">Введите фактические повторы через запятую.</span></label>
+    <label class="field">Заметка<textarea name="note" rows="2" maxlength="4000" placeholder="Техника, самочувствие, запас повторов">${esc(note)}</textarea></label>
     <div class="dialog-actions"><button type="button" class="ghost" data-action="close-entry">Отмена</button><button class="secondary" type="submit">Сохранить</button></div>
   </form>`;
   dlg.showModal();
+}
+function captureEntryDraft(form){
+  entryDraft={
+    editingId:editing||null,
+    exercise:String(form.elements.exercise.value),
+    day:String(form.elements.day.value),
+    date:String(form.elements.date.value),
+    weight:String(form.elements.weight.value),
+    setWeights:String(form.elements.setWeights.value),
+    reps:String(form.elements.reps.value),
+    note:String(form.elements.note.value)
+  };
+  persistLocal();
+  const button=document.querySelector('.header-actions [data-action="add"]');
+  if(button?.lastChild)button.lastChild.textContent=entryDraft?' Продолжить запись':' Добавить запись';
 }
 function confirmAction(message,fn){
   pendingConfirm=fn;const dlg=document.querySelector('#confirm-dialog');
@@ -449,11 +495,15 @@ document.addEventListener('keydown',e=>{
     if(menu?.open){menu.open=false;menu.querySelector('summary')?.focus();}
   }
 });
+document.addEventListener('input',e=>{
+  const form=e.target.closest('#entry-form');
+  if(form)captureEntryDraft(form);
+});
 document.addEventListener('change',async e=>{
   const t=e.target;
   if(t.matches('[data-workout-check]')){
     const a=workoutDraft[Number(t.dataset.workoutCheck)];
-    if(a){a.done=t.checked;persistLocal();t.closest('.workout-row').classList.toggle('done',a.done);updateWorkoutProgress();}
+    if(a){a.done=t.checked;workoutModified=true;persistLocal();t.closest('.workout-row').classList.toggle('done',a.done);updateWorkoutProgress();}
   }
   if(t.matches('[data-exercise]')){selected=t.value;if(page==='progress')renderContent();else document.querySelector('#chart-body').innerHTML=chart();}
   if(t.matches('[data-metric]')){metric=t.value;renderContent();}
@@ -462,6 +512,7 @@ document.addEventListener('change',async e=>{
   if(t.closest('#entry-form')&&(t.name==='exercise'||t.name==='day')){
     const f=t.form,d=f.elements.day.value,id=f.elements.exercise.value,p=plan[d]?.find(a=>a[0]===id);
     if(p){f.elements.weight.value=p[1];f.elements.reps.value=Array(p[2]).fill(p[3]).join(', ');}
+    captureEntryDraft(f);
   }
   if(t.id==='import-file'&&t.files[0]){
     try{const data=JSON.parse(await t.files[0].text());const rows=data.records;
@@ -489,7 +540,10 @@ document.addEventListener('submit',e=>{
   const r={id:old?.id||crypto.randomUUID(),exercise:f.get('exercise'),day:f.get('day'),date:f.get('date')||null,weight:Number(f.get('weight')),reps,note:String(f.get('note')),source:old?.source==='demo'?'manual':old?.source||'manual',...(old?.sequence!=null?{sequence:old.sequence}:{}),...(setWeights?{setWeights}:{})};
   if(!validRecord(r)){toast('Проверьте вес и число повторений');return;}
   if(old)records[records.indexOf(old)]=r;else records.push(r);
-  const ok=save();document.querySelector('#entry-dialog').close();selected=r.exercise;renderContent();if(ok)toast(session.user?'Запись отправлена на синхронизацию':'Изменено в демо');
+  entryDraft=null;
+  const ok=save();document.querySelector('#entry-dialog').close();selected=r.exercise;renderContent();
+  const add=document.querySelector('.header-actions [data-action="add"]');if(add?.lastChild)add.lastChild.textContent=' Добавить запись';
+  if(ok)toast(session.user?'Запись отправлена на синхронизацию':'Изменено в демо');
 });
 function validPlan(p){
   return p && ['monday','friday'].every(d=>Array.isArray(p[d])&&p[d].length<=20&&p[d].every(a=>Array.isArray(a)&&a.length===4&&!!ex(a[0])&&Number.isFinite(a[1])&&a[1]>=0&&a[1]<=2000&&Number.isInteger(a[2])&&a[2]>0&&a[2]<=30&&Number.isInteger(a[3])&&a[3]>0&&a[3]<=1000));
@@ -502,5 +556,5 @@ window.journalApp={setSession,receiveCloud,cloudStatus,openAuth,validRecord,vali
   getLocalData,getSessionUser:()=>session.user?.uid||null,setCloudBaseline,toast,
   getData:()=>({records:structuredClone(records),plan:structuredClone(plan)})};
 const savedGuest=readSnapshot(null);
-if(savedGuest){records=structuredClone(savedGuest.records);plan=structuredClone(savedGuest.plan);restoreWorkout(savedGuest.workout);}
+if(savedGuest){records=structuredClone(savedGuest.records);plan=structuredClone(savedGuest.plan);restoreWorkout(savedGuest.workout);entryDraft=savedGuest.entryDraft||null;}
 shell();
