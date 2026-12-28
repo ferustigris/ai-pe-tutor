@@ -98,6 +98,8 @@ test('general view shows selectable actual metrics for every exercise in the lat
   assert.equal(data.sessions[0].exercises.curl,null);
   const html=app.elements.get('#content').innerHTML;
   assert.match(html,/General view/);
+  const yTicks=markup=>[...markup.matchAll(/text-anchor="end"[^>]*>([^<]+)<\/text>/g)].map(match=>match[1]);
+  assert.deepEqual(yTicks(html),['0','12','24','36','48']);
   assert.match(html,/Последние 14 дней/);
   assert.match(html,/data-overview-metric/);
   assert.match(html,/option value="reps" selected/);
@@ -121,6 +123,7 @@ test('general view shows selectable actual metrics for every exercise in the lat
   app.run("overviewMetric='sets'; page='overview'; renderContent()");
   let selectedMetric=app.elements.get('#content').innerHTML;
   assert.match(selectedMetric,/aria-label="Подходы по упражнениям за последние 14 дней"/);
+  assert.deepEqual(yTicks(selectedMetric),['0','1','2','3','4']);
   assert.deepEqual(JSON.parse(app.run('JSON.stringify(generalChartData().sessions[0].exercises.bench)')),{actual:3,target:3});
   app.run("overviewMetric='weight'; renderContent()");
   selectedMetric=app.elements.get('#content').innerHTML;
@@ -141,6 +144,9 @@ test('general view shows selectable actual metrics for every exercise in the lat
   const log=app.elements.get('#content').innerHTML;
   assert.match(log,/История результатов.*data-log-day/s);
   assert.deepEqual([...log.matchAll(/data-edit="([^"]+)"/g)].map(match=>match[1]),['f-bench']);
+  assert.match(log,/<dt>Вес<\/dt><dd>30 кг<\/dd>/);
+  assert.match(log,/<dt>Подходы<\/dt><dd>3<\/dd>/);
+  assert.match(log,/<dt>Повторы · всего<\/dt><dd>30<\/dd><small>По подходам: 10 · 10 · 10<\/small>/);
   assert.doesNotMatch(app.elements.get('#app').innerHTML,/data-page="progress"/);
 });
 test('demo chart shows seven colored actual lines for the latest two weeks', () => {
@@ -196,6 +202,24 @@ test('guest edits and unfinished workout are saved locally and restored', () => 
   assert.equal(restored.run('workoutDraft[0].reps[1]'),6);
   snapshot.workout.draft[0]={...snapshot.workout.draft[0],sets:2,reps:9};
   assert.deepEqual(Array.from(createApp(null,snapshot).run('workoutDraft[0].reps')),[9,9]);
+});
+test('resetting a workout requires confirmation and leaves the journal unchanged', () => {
+  const app=createApp();
+  app.run("records.push({id:'previous',exercise:'bench',day:'friday',weight:25,reps:[9,7],date:'2025-02-07'}); resetWorkout('friday'); applyWorkoutMetric(workoutDraft[0],'reps',5,0); workoutDraft[0].done=true; renderContent()");
+  const before=app.run('JSON.stringify(records)');
+  const click=action=>app.dispatch('click',{target:{closest:selector=>selector==='button'?{dataset:{action},closest:()=>null}:null}});
+  assert.match(app.elements.get('#content').innerHTML,/data-action="reset-workout">Сбросить/);
+  click('reset-workout');
+  click('cancel-confirm');
+  assert.equal(app.run('workoutDraft[0].reps[0]'),5);
+  assert.equal(app.run('workoutDraft[0].done'),true);
+  click('reset-workout');
+  click('confirm');
+  assert.equal(app.run('JSON.stringify(records)'),before);
+  const restored=createApp(null,JSON.parse(app.storage.get('training-journal-local-v1-guest')));
+  assert.equal(restored.run('workoutDay'),'friday');
+  assert.equal(restored.run('workoutDraft[0].done'),false);
+  assert.deepEqual(Array.from(restored.run('workoutDraft[0].reps')),[9,7]);
 });
 test('typing in an entry immediately saves a resumable local draft', () => {
   const app=createApp();

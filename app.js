@@ -333,8 +333,11 @@ function generalChart(){
   const minWidth=left+Math.max(0,sessions.length-1)*78+rightMargin;
   const width=Math.max(510,minWidth);
   const right=width-rightMargin,base=151,height=126;
-  const maxValue=Math.max(5,...sessions.flatMap(s=>exerciseIds.flatMap(id=>s.exercises[id]?[s.exercises[id].actual]:[])));
-  const ceiling=Math.ceil(maxValue/5)*5;
+  const maxValue=Math.max(0,...sessions.flatMap(s=>exerciseIds.flatMap(id=>s.exercises[id]?[s.exercises[id].actual]:[])));
+  const tickStep=overviewMetric==='reps'||overviewMetric==='sets'
+    ?Math.max(1,Math.ceil(maxValue/4))
+    :Math.max(1,Math.ceil(maxValue/5))*5/4;
+  const ceiling=4*tickStep;
   const x=i=>sessions.length===1?(left+right)/2:left+i*(right-left)/(sessions.length-1);
   const y=value=>base-value/ceiling*height;
   const dateLabels=sessions.map(session=>{
@@ -356,7 +359,7 @@ function generalChart(){
   };
   let grid='';
   for(let i=0;i<=4;i++){
-    const value=ceiling*i/4, yy=y(value);
+    const value=i*tickStep, yy=y(value);
     grid+=`<line x1="${left}" y1="${yy}" x2="${right}" y2="${yy}" stroke="#e0e5dc" stroke-dasharray="4 4"/><text x="${left-7}" y="${yy+4}" text-anchor="end" fill="#66716c" font-size="10">${fmt(value)}</text>`;
   }
   let highlights='',series='',points='';
@@ -416,7 +419,7 @@ function workoutPage(){
       <div class="workout-name"><b>${esc(ex(a.exercise).name)}</b><small>${esc(ex(a.exercise).es)}</small></div>
       <div class="workout-metrics">${['weight','sets'].map(field=>`<button class="metric-edit" data-inline="${i}:${field}" aria-label="Изменить ${workoutFields[field].label}: ${esc(ex(a.exercise).name)}"><small>${field==='weight'&&a.exercise==='pull'?'Доп. вес, кг':workoutFields[field].label}</small><b>${fmt(field==='sets'?a.reps.length:a.weight)}</b></button>`).join('')}
       <div class="workout-reps" role="group" aria-label="Повторы по подходам: ${esc(ex(a.exercise).name)}"><small>Повторы по подходам</small><div class="workout-rep-buttons">${workoutRepButtons(a,i)}</div></div></div></article>`).join('')}</div>
-    <div class="workout-footer"><p class="sub">В журнал попадут только отмеченные упражнения.</p><button class="save-workout" data-action="save-workout" ${completed?'':'disabled'}>${icon('bar')} Сохранить тренировку</button></div></section>`;
+    <div class="workout-footer"><p class="sub">В журнал попадут только отмеченные упражнения.</p><div class="workout-footer-actions"><button class="ghost" data-action="reset-workout">Сбросить</button><button class="save-workout" data-action="save-workout" ${completed?'':'disabled'}>${icon('bar')} Сохранить тренировку</button></div></div></section>`;
 }
 function updateWorkoutProgress(){
   const count=workoutDraft.filter(a=>a.done).length;
@@ -478,6 +481,12 @@ function chooseWorkout(day){
   if(!workoutSaved&&workoutDraft.some(a=>a.done||a.changed))confirmAction('Сменить план и сбросить текущие отметки и изменения?',apply);
   else apply();
 }
+function confirmWorkoutReset(){
+  if(!workoutDay||workoutSaved)return;
+  confirmAction('Сбросить отметки и изменения текущей тренировки? Записи в журнале останутся.',()=>{
+    resetWorkout(workoutDay);workoutModified=true;persistLocal();renderContent();
+  });
+}
 function saveWorkout(){
   if(workoutSaved||!workoutDay||!workoutDraft.some(a=>a.done))return;
   const entries=workoutDraft.filter(a=>a.done).map(a=>({id:crypto.randomUUID(),exercise:a.exercise,day:workoutDay,date:today(),weight:a.weight,reps:[...a.reps],note:'',source:'manual'}));
@@ -497,9 +506,13 @@ function logPage(){
   const list=ordered().reverse().filter(r=>(filter==='all'||r.exercise===filter)&&(logDay==='all'||r.day===logDay));
   return `<div class="page-head"><div class="eyebrow">Записи</div><h1>Журнал</h1><p class="sub">История результатов: вес, повторы по подходам и заметки.</p></div>
     <div class="filters">${dayFilter('data-log-day',logDay)}<select class="select" data-filter aria-label="Фильтр по упражнению"><option value="all">Все упражнения</option>${exercises.map(e=>`<option value="${e.id}" ${filter===e.id?'selected':''}>${e.name}</option>`).join('')}</select></div>
-    <div class="log-list">${list.length?list.map(r=>`<article class="log-row"><div><b>${ex(r.exercise)?.name||''} · ${recordWeight(r)}</b>
+    <div class="log-list">${list.length?list.map(r=>`<article class="log-row"><div><b>${ex(r.exercise)?.name||''}</b>
     <small>${dateLabel(r.date)} · ${dayName(r.day)} · ${r.source==='history'?'История':'Запись'}</small>
-    <small>Подходы: ${r.reps.join(' – ')} · всего ${total(r)} повт.</small>${r.note?`<small>${esc(r.note)}</small>`:''}</div>
+    <dl class="log-metrics">
+      <div><dt>Вес</dt><dd>${recordWeight(r)}</dd></div>
+      <div><dt>Подходы</dt><dd>${r.reps.length}</dd></div>
+      <div><dt>Повторы · всего</dt><dd>${total(r)}</dd>${r.reps.length>1?`<small>По подходам: ${r.reps.join(' · ')}</small>`:''}</div>
+    </dl>${r.note?`<small>${esc(r.note)}</small>`:''}</div>
     <div class="actions"><button class="iconbtn" data-edit="${esc(r.id)}" aria-label="Редактировать">${icon('edit',17)}</button><button class="iconbtn" data-delete="${esc(r.id)}" aria-label="Удалить">${icon('trash',17)}</button></div></article>`).join(''):`<div class="empty">${filter==='all'&&logDay==='all'?'Записей пока нет.':'Нет записей по выбранным фильтрам.'}</div>`}</div>
     <div class="side-actions">${session.user&&legacyRecords().length?'<button class="ghost" data-action="legacy">Импорт из браузера</button>':''}<button class="ghost" data-action="export">Экспорт JSON</button><button class="ghost" data-action="import">Импорт JSON</button></div>`;
 }
@@ -582,6 +595,7 @@ document.addEventListener('click',e=>{
       }).finally(()=>{b.disabled=false;});break;
     }
     case 'save-workout':saveWorkout();break;
+    case 'reset-workout':confirmWorkoutReset();break;
     case 'new-workout':resetWorkout(workoutDay);persistLocal();renderContent();break;
     case 'signin':window.journalAuth?.signIn();break;
     case 'close-auth':document.querySelector('#auth-dialog').close();break;
