@@ -63,7 +63,7 @@ function makeWorkout(day){
 }
 function resetWorkout(day=scheduledDay()){workoutDay=day;workoutDraft=makeWorkout(day);workoutSaved=false;workoutModified=false;}
 resetWorkout();
-let page='workout', selected='pull', filter='all', metric='reps', progressDay='all', editing=null, pendingConfirm=null;
+let page='workout', selected='pull', filter='all', metric='weight', progressDay='all', overviewMode='general', editing=null, pendingConfirm=null;
 const storageKey='training-journal-v1';
 const localStorageKey='training-journal-local-v1';
 function localKey(uid){return uid?localStorageKey+'-'+uid:localStorageKey+'-guest';}
@@ -267,7 +267,7 @@ function shell(){
 }
 function stat(label,value,note,ic){return `<div class="stat"><div class="stat-label">${icon(ic,16)}${label}</div><div class="stat-value">${value}</div><div class="stat-note">${note}</div></div>`;}
 function exerciseSelect(id,attr='data-exercise'){return `<select class="select" ${attr} aria-label="Упражнение">${exercises.map(e=>`<option value="${e.id}" ${id===e.id?'selected':''}>${e.name}</option>`).join('')}</select>`;}
-function chart(){
+function exerciseChart(){
   const all=ordered(selected), items=all.slice(-2);
   if(!items.length)return '<div class="empty">Добавьте первую запись для этого упражнения.</div>';
   const maxSets=Math.max(...items.map(r=>r.reps.length));
@@ -284,7 +284,75 @@ function chart(){
   const legend=items.map((r,k)=>`<span><i class="dot" style="background:${colors[2-items.length+k]}"></i>${k===items.length-1?'Последняя':'Предыдущая'} · ${recordWeight(r)}</span>`).join('');
   return `<div class="chart"><svg viewBox="0 0 500 202" role="img" aria-label="Повторения по подходам в двух последних записях">${s}</svg></div><div class="legend">${legend}</div>`;
 }
-function chartPanel(){return `<section class="panel"><div class="panel-head"><div><h2>Динамика подходов</h2><p class="sub">Повторения в последних записях</p></div>${exerciseSelect(selected)}</div><div id="chart-body">${chart()}</div></section>`;}
+function generalChartData(){
+  const bySession=new Map();
+  for(const record of records){
+    if(!record.date||!plan[record.day])continue;
+    const key=record.date+'|'+record.day;
+    if(!bySession.has(key))bySession.set(key,{date:record.date,day:record.day,records:[]});
+    bySession.get(key).records.push(record);
+  }
+  const groups=[...new Set(exercises.map(item=>item.group))];
+  const sessions=[...bySession.values()].sort((a,b)=>a.date.localeCompare(b.date)).slice(-8).map(session=>{
+    const values={};
+    for(const group of groups){
+      const actual=session.records.filter(record=>ex(record.exercise).group===group).reduce((sum,record)=>sum+total(record),0);
+      const target=plan[session.day].reduce((sum,[id,,sets,reps])=>sum+(ex(id).group===group?sets*reps:0),0);
+      values[group]=target||actual?{actual,target}:null;
+    }
+    return {date:session.date,day:session.day,groups:values};
+  });
+  return {groups,sessions};
+}
+function generalChart(){
+  const {groups,sessions}=generalChartData();
+  if(!sessions.length)return '<div class="empty">Добавьте датированную запись на тренировочный день, чтобы увидеть общую динамику.</div>';
+  const colors={'Грудь':'#4779bd','Спина':'#8c62ae','Бицепс':'#d17b2f','Трицепс':'#16856d'};
+  const left=44,right=494,top=19,base=167,height=137;
+  const maxValue=Math.max(5,...sessions.flatMap(s=>groups.flatMap(g=>s.groups[g]?[s.groups[g].actual,s.groups[g].target]:[])));
+  const ceiling=Math.ceil(maxValue/5)*5;
+  const x=i=>sessions.length===1?(left+right)/2:left+i*(right-left)/(sessions.length-1);
+  const y=value=>base-value/ceiling*height;
+  const line=(group,key)=>{
+    let path='',active=false;
+    sessions.forEach((session,index)=>{
+      const point=session.groups[group], value=point?.[key];
+      if(value==null){active=false;return;}
+      path+=(active?'L':'M')+x(index)+' '+y(value)+' ';
+      active=true;
+    });
+    return path.trim();
+  };
+  let grid='';
+  for(let i=0;i<=4;i++){
+    const value=ceiling*i/4, yy=y(value);
+    grid+=`<line x1="${left}" y1="${yy}" x2="${right}" y2="${yy}" stroke="#e0e5dc" stroke-dasharray="4 4"/><text x="${left-7}" y="${yy+4}" text-anchor="end" fill="#66716c" font-size="10">${fmt(value)}</text>`;
+  }
+  let series='';
+  for(const group of groups){
+    const color=colors[group]||'#66716c';
+    const planPath=line(group,'target'), actualPath=line(group,'actual');
+    if(!actualPath)continue;
+    series+=`<path d="${planPath}" fill="none" stroke="${color}" stroke-width="1.7" stroke-dasharray="5 5" opacity=".65"/>`;
+    series+=`<path d="${actualPath}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linejoin="round"/>`;
+    sessions.forEach((session,index)=>{
+      const point=session.groups[group];if(!point)return;
+      const statusColor=point.actual<point.target?'#c84646':point.actual>point.target?'#18834a':'#58a55c';
+      const label=new Date(session.date+'T12:00:00').toLocaleDateString('ru-RU',{weekday:'short',day:'2-digit',month:'2-digit'});
+      series+=`<circle cx="${x(index)}" cy="${y(point.actual)}" r="4.5" fill="${statusColor}" stroke="white" stroke-width="1.5"><title>${group} · ${label}: факт ${point.actual}, план ${point.target} повторений</title></circle>`;
+    });
+  }
+  const labels=sessions.map((session,index)=>{
+    const label=new Date(session.date+'T12:00:00').toLocaleDateString('ru-RU',{weekday:'short',day:'2-digit',month:'2-digit'});
+    return `<text x="${x(index)}" y="190" text-anchor="middle" fill="#66716c" font-size="9">${label}</text>`;
+  }).join('');
+  const legend=groups.filter(group=>sessions.some(s=>s.groups[group])).map(group=>
+    `<span><i class="dot" style="background:${colors[group]||'#66716c'}"></i>${group} · факт <i aria-hidden="true" style="width:18px;border-top:2px solid ${colors[group]||'#66716c'}"></i> план <i aria-hidden="true" style="width:18px;border-top:2px dashed ${colors[group]||'#66716c'}"></i></span>`
+  ).join('');
+  return `<div class="chart"><svg viewBox="0 0 510 202" role="img" aria-label="Повторения по группам мышц: факт и план за последние ${sessions.length} тренировок">${grid}${series}${labels}</svg></div><div class="legend">${legend}</div><p class="footnote">Красный маркер — ниже плана; зелёный — план выполнен, тёмно-зелёный — выше плана. Пунктиром показан план.</p>`;
+}
+function overviewChart(){return overviewMode==='general'?generalChart():exerciseChart();}
+function chartPanel(){return `<section class="panel"><div class="panel-head"><div><h2>Общая динамика</h2><p class="sub">${overviewMode==='general'?'Повторения по дням недели и группам мышц · последние тренировки':'Повторения в двух последних записях'}</p></div><div class="filters"><select class="select" data-overview-mode aria-label="Вид графика"><option value="general" ${overviewMode==='general'?'selected':''}>General view</option><option value="exercise" ${overviewMode==='exercise'?'selected':''}>По упражнению</option></select>${overviewMode==='exercise'?exerciseSelect(selected):''}</div></div><div id="chart-body">${overviewChart()}</div></section>`;}
 function nextPanel(){
   const picks=plan.monday.slice(0,4).map(([id,w,n,r])=>[id,weightText(id,w)+' · цель '+n+'×'+r]);
   return `<section class="panel"><div class="panel-head"><div><h2>Следующие цели</h2><p class="sub">Понедельник · из плана</p></div></div><div class="next-list">${picks.map(([id,n])=>`<div class="next-item"><div><b>${ex(id).name}</b><small>${n}</small></div><span class="pill">План</span></div>`).join('')}</div><button class="linkbtn" data-page="plan">Весь план →</button></section>`;
@@ -527,7 +595,8 @@ document.addEventListener('change',async e=>{
     const a=workoutDraft[Number(t.dataset.workoutCheck)];
     if(a){a.done=t.checked;workoutModified=true;persistLocal();t.closest('.workout-row').classList.toggle('done',a.done);updateWorkoutProgress();}
   }
-  if(t.matches('[data-exercise]')){selected=t.value;if(page==='progress')renderContent();else document.querySelector('#chart-body').innerHTML=chart();}
+  if(t.matches('[data-overview-mode]')){overviewMode=t.value;renderContent();}
+  if(t.matches('[data-exercise]')){selected=t.value;if(page==='progress')renderContent();else document.querySelector('#chart-body').innerHTML=overviewChart();}
   if(t.matches('[data-metric]')){metric=t.value;renderContent();}
   if(t.matches('[data-progress-day]')){progressDay=t.value;renderContent();}
   if(t.matches('[data-filter]')){filter=t.value;renderContent();}

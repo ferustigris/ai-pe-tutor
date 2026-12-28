@@ -77,6 +77,32 @@ test('all views render and chart metrics are finite', () => {
     assert.doesNotMatch(app.elements.get('#content').innerHTML,/NaN|Infinity/);
   }
 });
+test('general view compares repetitions with plan by weekday and muscle group', () => {
+  const app=createApp();
+  const records=[
+    {id:'m-bench',exercise:'bench',day:'monday',weight:30,reps:[8,8,8],date:'2026-12-21',source:'manual'},
+    {id:'m-incline',exercise:'incline',day:'monday',weight:20,reps:[8,8,8],date:'2026-12-21',source:'manual'},
+    {id:'m-row',exercise:'row',day:'monday',weight:15,reps:[16,16,16],date:'2026-12-21',source:'manual'},
+    {id:'f-bench',exercise:'bench',day:'friday',weight:30,reps:[10,10,10],date:'2026-12-25',source:'manual'},
+    {id:'f-incline',exercise:'incline',day:'friday',weight:20,reps:[10,10,10],date:'2026-12-25',source:'manual'},
+    {id:'f-fly',exercise:'fly',day:'friday',weight:12,reps:[12,12],date:'2026-12-25',source:'manual'},
+    {id:'undated',exercise:'curl',day:'monday',weight:5,reps:[10],date:null,source:'history'}
+  ];
+  app.run(`records.splice(0,records.length,...${JSON.stringify(records)});page='overview';renderContent()`);
+  const data=JSON.parse(app.run('JSON.stringify(generalChartData())'));
+  assert.deepEqual(data.sessions.map(s=>s.date),['2026-12-21','2026-12-25']);
+  assert.deepEqual(data.sessions[0].groups['Грудь'],{actual:48,target:48});
+  assert.deepEqual(data.sessions[0].groups['Спина'],{actual:48,target:45});
+  assert.deepEqual(data.sessions[0].groups['Бицепс'],{actual:0,target:20});
+  assert.match(app.elements.get('#content').innerHTML,/General view/);
+  assert.match(app.elements.get('#content').innerHTML,/stroke-dasharray="5 5"/);
+  assert.match(app.elements.get('#content').innerHTML,/#c84646/);
+  assert.match(app.elements.get('#content').innerHTML,/#18834a/);
+  app.run("overviewMode='exercise';renderContent()");
+  assert.match(app.elements.get('#content').innerHTML,/data-exercise/);
+  app.run("page='progress';selected='bench';renderContent()");
+  assert.match(app.elements.get('#content').innerHTML,/value="weight" selected/);
+});
 test('workout schedule and selection use local weekdays', () => {
   const app=createApp();
   assert.equal(app.run('scheduledDay(new Date(2026, 11, 28))'),'monday');
