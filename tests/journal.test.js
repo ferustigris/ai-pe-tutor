@@ -185,6 +185,29 @@ test('chart period filters by calendar date and includes undated records only in
   app.dispatch('change',{target:{value:'all',matches:s=>s==='[data-overview-period]',closest:()=>null}});
   assert.equal(dates().length,5);
 });
+test('legend and chart toggle the same exercise selection', () => {
+  const app=createApp();
+  app.run("page='overview'; renderContent()");
+  const click=(id,legend)=>app.dispatch('click',{target:{closest:s=>s==='[data-chart-exercise]'
+    ?{dataset:{chartExercise:id},closest:k=>k==='.chart-legend-item'&&legend?{}:null}:null}});
+  click('bench',true);
+  assert.equal(app.run('overviewExercise'),'bench');
+  let html=app.elements.get('#chart-body').innerHTML;
+  assert.match(html,/class="chart-series muted" data-chart-exercise="pull"/);
+  assert.match(html,/class="chart-legend-item " data-chart-exercise="bench" aria-pressed="true"/);
+  click('bench',false);
+  assert.equal(app.run('overviewExercise'),null);
+  assert.doesNotMatch(app.elements.get('#chart-body').innerHTML,/class="chart-series muted"/);
+  click('row',false);
+  assert.equal(app.run('overviewExercise'),'row');
+  click('row',true);
+  assert.equal(app.run('overviewExercise'),null);
+  let prevented=false;
+  app.dispatch('keydown',{key:'Enter',preventDefault(){prevented=true;},
+    target:{closest:s=>s==='.chart-series[data-chart-exercise]'?{dataset:{chartExercise:'bench'}}:null}});
+  assert.equal(prevented,true);
+  assert.equal(app.run('overviewExercise'),'bench');
+});
 test('journal uses the same workout panel and saves checked activities together', () => {
   const app=createApp();
   app.run("toast=()=>{}; page='log'; renderContent(); openEntry(null,'friday')");

@@ -85,7 +85,7 @@ function makeWorkout(day){
 }
 function resetWorkout(day=scheduledDay()){workoutDay=day;workoutDraft=makeWorkout(day);workoutSaved=false;workoutModified=false;}
 resetWorkout();
-let page='workout', selected='pull', filter='all', logDay='all', overviewMetric='reps', overviewDay='all', overviewPeriod='fortnight', editing=null, pendingConfirm=null;
+let page='workout', selected='pull', filter='all', logDay='all', overviewMetric='reps', overviewDay='all', overviewPeriod='fortnight', overviewExercise=null, editing=null, pendingConfirm=null;
 const storageKey='training-journal-v1';
 const localStorageKey='training-journal-local-v1';
 function localKey(uid){return uid?localStorageKey+'-'+uid:localStorageKey+'-guest';}
@@ -351,7 +351,8 @@ function generalChart(){
   const minWidth=left+Math.max(0,sessions.length-1)*78+rightMargin;
   const width=Math.max(510,minWidth);
   const right=width-rightMargin,base=151,height=126;
-  const maxValue=Math.max(0,...sessions.flatMap(s=>exerciseIds.flatMap(id=>s.exercises[id]?[s.exercises[id].actual]:[])));
+  const scaleIds=overviewExercise?[overviewExercise]:exerciseIds;
+  const maxValue=Math.max(0,...sessions.flatMap(s=>scaleIds.flatMap(id=>s.exercises[id]?[s.exercises[id].actual]:[])));
   const tickStep=overviewMetric==='reps'||overviewMetric==='sets'
     ?Math.max(1,Math.ceil(maxValue/4))
     :Math.max(1,Math.ceil(maxValue/5))*5/4;
@@ -380,12 +381,12 @@ function generalChart(){
     const value=i*tickStep, yy=y(value);
     grid+=`<line x1="${left}" y1="${yy}" x2="${right}" y2="${yy}" stroke="#e0e5dc" stroke-dasharray="4 4"/><text x="${left-7}" y="${yy+4}" text-anchor="end" fill="#66716c" font-size="10">${fmt(value)}</text>`;
   }
-  let highlights='',series='',points='';
+  let series='';
   for(const exercise of exerciseIds){
     const color=exerciseColors[exercise]||'#66716c';
     const actualPath=line(exercise);
     if(!actualPath)continue;
-    series+=`<path d="${actualPath}" fill="none" stroke="${color}" stroke-width="1.5" stroke-linejoin="round"/>`;
+    let highlights='',points='';
     sessions.forEach((session,index)=>{
       const point=session.exercises[exercise];if(!point)return;
       const difference=point.target==null?null:point.actual-point.target;
@@ -397,17 +398,36 @@ function generalChart(){
       }
       points+=`<circle ${position} r="3" fill="${color}" stroke="white" stroke-width="1"><title>${ex(exercise).name} · ${label}: ${fmt(point.actual)} ${unit} · ${statusText}</title></circle>`;
     });
+    const muted=overviewExercise&&overviewExercise!==exercise;
+    series+=`<g class="chart-series ${muted?'muted':''}" data-chart-exercise="${exercise}" tabindex="${muted?'-1':'0'}" role="button" aria-label="Выделить: ${esc(ex(exercise).name)}" aria-pressed="${overviewExercise===exercise}" ${muted?'aria-hidden="true"':''}>
+      <g aria-hidden="true" pointer-events="none">${highlights}<path d="${actualPath}" fill="none" stroke="${color}" stroke-width="${overviewExercise===exercise?'3':'1.5'}" stroke-linejoin="round"/>${points}</g>
+      <path d="${actualPath}" fill="none" stroke="transparent" stroke-width="16" stroke-linecap="round" pointer-events="stroke"/>
+      ${sessions.map((s,i)=>s.exercises[exercise]?`<circle cx="${x(i)}" cy="${y(s.exercises[exercise].actual)}" r="9" fill="transparent"><title>${esc(ex(exercise).name)} · ${dateLabels[i].date}: ${fmt(s.exercises[exercise].actual)} ${unit}</title></circle>`:'').join('')}
+    </g>`;
   }
   const labels=sessions.map((session,index)=>{
     const label=dateLabels[index];
     return `<text x="${x(index)}" y="175" text-anchor="middle" fill="#66716c" font-size="9">${label.weekday}</text><text x="${x(index)}" y="193" text-anchor="middle" fill="#66716c" font-size="10" font-weight="600">${label.date}</text>`;
   }).join('');
   const legend=exerciseIds.map(id=>
-    `<span><i class="dot" style="background:${exerciseColors[id]||'#66716c'}"></i>${ex(id).name}</span>`
+    `<button class="chart-legend-item ${overviewExercise&&overviewExercise!==id?'muted':''}" data-chart-exercise="${id}" aria-pressed="${overviewExercise===id}"><i class="dot" style="background:${exerciseColors[id]||'#66716c'}"></i>${ex(id).name}</button>`
   ).join('');
-  return `<div class="chart chart-scroll"><svg viewBox="0 0 ${width} 210" style="min-width:${minWidth}px" role="img" aria-label="${metricName} по упражнениям · ${overviewPeriods[overviewPeriod][0]}">${grid}<g aria-hidden="true" pointer-events="none">${highlights}</g>${series}${points}${labels}</svg></div><div class="legend">${legend}</div>${dateNote}<details class="chart-info"><summary class="ghost">Инфо о графике</summary><p class="footnote">Линии показывают фактические значения выбранного показателя. У каждого упражнения свой цвет. Красный круг — ниже плана, зелёный — выше. Если результат точно по плану или цели нет, подсветки нет. По горизонтали — день недели и полная дата. Для подтягиваний вес и объём учитывают только дополнительную нагрузку.</p></details>`;
+  const selectionNote=overviewExercise&&!sessions.some(s=>s.exercises[overviewExercise])?`<p class="footnote">Нет данных для упражнения «${esc(ex(overviewExercise).name)}» за выбранный период.</p>`:'';
+  return `<div class="chart chart-scroll"><svg viewBox="0 0 ${width} 210" style="min-width:${minWidth}px" role="group" aria-label="${metricName} по упражнениям · ${overviewPeriods[overviewPeriod][0]}">${grid}${series}${labels}</svg></div><div class="legend chart-legend">${legend}</div>${selectionNote}${dateNote}<details class="chart-info"><summary class="ghost">Инфо о графике</summary><p class="footnote">Нажмите на линию или упражнение в легенде, чтобы выделить его. Повторный клик покажет все линии. Красный круг — ниже плана, зелёный — выше. По горизонтали — день недели и полная дата. Для подтягиваний вес и объём учитывают только дополнительную нагрузку.</p></details>`;
 }
 function chartPanel(){return `<section class="panel"><div class="panel-head"><div><h2>Общая динамика</h2><p class="sub">General view · фактические результаты всех упражнений</p></div></div><div class="chart-controls"><label>Показатель <select class="select" data-overview-metric aria-label="Показатель графика">${Object.entries(overviewMetrics).map(([value,[label]])=>`<option value="${value}" ${overviewMetric===value?'selected':''}>${label}</option>`).join('')}</select></label>${dayFilter('data-overview-day',overviewDay)}<label>Период <select class="select" data-overview-period aria-label="Период графика">${Object.entries(overviewPeriods).map(([value,[label]])=>`<option value="${value}" ${overviewPeriod===value?'selected':''}>${label}</option>`).join('')}</select></label></div><div id="chart-body">${generalChart()}</div></section>`;}
+function refreshGeneralChart(focusSelector=null){
+  const body=document.querySelector('#chart-body');if(!body)return;
+  const scroll=body.querySelector?.('.chart-scroll')?.scrollLeft||0;
+  body.innerHTML=generalChart();
+  const chart=body.querySelector?.('.chart-scroll');if(chart)chart.scrollLeft=scroll;
+  if(focusSelector)body.querySelector?.(focusSelector)?.focus({preventScroll:true});
+}
+function toggleChartExercise(id,fromLegend=false){
+  if(!ex(id))return;
+  overviewExercise=overviewExercise===id?null:id;
+  refreshGeneralChart((fromLegend?'.chart-legend-item':'.chart-series')+'[data-chart-exercise="'+id+'"]');
+}
 function nextPanel(){
   const picks=plan.monday.slice(0,4).map(([id,w,n,r])=>[id,weightText(id,w)+' · цель '+n+'×'+r]);
   return `<section class="panel"><div class="panel-head"><div><h2>Следующие цели</h2><p class="sub">Понедельник · из плана</p></div></div><div class="next-list">${picks.map(([id,n])=>`<div class="next-item"><div><b>${ex(id).name}</b><small>${n}</small></div><span class="pill">План</span></div>`).join('')}</div><button class="linkbtn" data-page="plan">Весь план →</button></section>`;
@@ -668,6 +688,8 @@ function validRecord(r){
 document.addEventListener('click',e=>{
   const menu=document.querySelector('.mobile-menu');
   if(menu?.open&&!e.target.closest('.mobile-menu'))menu.open=false;
+  const chartItem=e.target.closest('[data-chart-exercise]');
+  if(chartItem){toggleChartExercise(chartItem.dataset.chartExercise,!!chartItem.closest('.chart-legend-item'));return;}
   const b=e.target.closest('button');if(!b)return;
   if(b.closest('.mobile-menu')&&b.dataset.action)menu.open=false;
   if(b.dataset.journalDay){chooseJournalWorkout(b.dataset.journalDay);return;}
@@ -709,6 +731,10 @@ document.addEventListener('click',e=>{
   }
 });
 document.addEventListener('keydown',e=>{
+  const series=e.target.closest('.chart-series[data-chart-exercise]');
+  if(series&&(e.key==='Enter'||e.key===' ')){
+    e.preventDefault();toggleChartExercise(series.dataset.chartExercise);return;
+  }
   if(e.key==='Escape'){
     const menu=document.querySelector('.mobile-menu');
     if(menu?.open){menu.open=false;menu.querySelector('summary')?.focus();}
@@ -728,9 +754,9 @@ document.addEventListener('change',async e=>{
     const a=(journal?entryDraft?.rows:workoutDraft)?.[Number(t.dataset.workoutCheck)];
     if(a){a.done=t.checked;if(!journal)workoutModified=true;persistLocal();t.closest('.workout-row').classList.toggle('done',a.done);updateWorkoutProgress(journal);}
   }
-  if(t.matches('[data-overview-metric]')){overviewMetric=t.value;document.querySelector('#chart-body').innerHTML=generalChart();}
-  if(t.matches('[data-overview-day]')){overviewDay=t.value;document.querySelector('#chart-body').innerHTML=generalChart();}
-  if(t.matches('[data-overview-period]')){overviewPeriod=t.value;document.querySelector('#chart-body').innerHTML=generalChart();}
+  if(t.matches('[data-overview-metric]')){overviewMetric=t.value;refreshGeneralChart();}
+  if(t.matches('[data-overview-day]')){overviewDay=t.value;refreshGeneralChart();}
+  if(t.matches('[data-overview-period]')){overviewPeriod=t.value;refreshGeneralChart();}
   if(t.matches('[data-filter]')){filter=t.value;renderContent();}
   if(t.matches('[data-log-day]')){logDay=t.value;renderContent();}
   if(t.id==='journal-workout-date'&&entryDraft?.kind==='workout'){entryDraft.date=t.value;persistLocal();}
