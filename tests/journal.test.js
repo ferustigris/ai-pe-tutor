@@ -172,6 +172,26 @@ test('sign-in uploads guest edits and restores a newer guest workout draft', asy
   assert.equal(app.run('workoutDraft[0].done'),true);
   assert.equal(cloud.writes.some(w=>w.ref.endsWith('/guest-entry')),true);
   assert.equal(cloud.writes.some(w=>w.ref.endsWith('/settings/plan')),true);
+  const guestSnapshot=JSON.parse(app.storage.get('training-journal-local-v1-guest'));
+  assert.equal(guestSnapshot.transferBaseline.records.some(r=>r.id==='guest-entry'),true);
+
+  const updatedRemote={...guestRecord,weight:37.5};
+  app.ui.setSession(null,null,'Демо',true);
+  const secondCloud=createCloud(app.ui,{records:[remoteRecord,accountRecord,updatedRemote],plan:current.plan});
+  await secondCloud.load();
+  await secondCloud.waitForWrites();
+  assert.equal(app.ui.getData().records.find(r=>r.id==='guest-entry').weight,37.5);
+});
+test('first sign-in builds the default workout from cloud history', async () => {
+  const app=createApp();
+  const remoteRecord={id:'cloud-latest',exercise:'bench',day:'monday',weight:42.5,reps:[10,8],date:'2026-12-21',source:'manual'};
+  const defaultPlan=JSON.parse(app.run('JSON.stringify(defaultPlan)'));
+  const cloud=createCloud(app.ui,{records:[remoteRecord],plan:defaultPlan});
+  await cloud.load();
+  await cloud.waitForWrites();
+  assert.equal(app.run('workoutDraft[0].weight'),42.5);
+  assert.equal(app.run('workoutDraft[0].sets'),2);
+  assert.equal(app.run('workoutDraft[0].reps'),8);
 });
 test('validation and mixed set volume', () => {
   const app=createApp();

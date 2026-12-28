@@ -68,17 +68,20 @@ const storageKey='training-journal-v1';
 const localStorageKey='training-journal-local-v1';
 function localKey(uid){return uid?localStorageKey+'-'+uid:localStorageKey+'-guest';}
 function localSnapshot(uid=session.user?.uid||null){
-  const baseline=readSnapshot(uid)?.baseline;
+  const saved=readSnapshot(uid), baseline=saved?.baseline, transferBaseline=saved?.transferBaseline;
   return {version:1,records:structuredClone(records),plan:structuredClone(plan),
     workout:{day:workoutDay,draft:structuredClone(workoutDraft),saved:workoutSaved,modified:workoutModified,date:today()},
     entryDraft:entryDraft?structuredClone(entryDraft):null,
-    ...(baseline?{baseline}: {})};
+    ...(baseline?{baseline}: {}),...(transferBaseline?{transferBaseline}: {})};
 }
 function validSnapshot(value){
   return !!value&&value.version===1&&Array.isArray(value.records)&&value.records.every(validRecord)
     &&new Set(value.records.map(r=>r.id)).size===value.records.length&&validPlan(value.plan)
     &&(!value.baseline||Array.isArray(value.baseline.records)&&value.baseline.records.every(validRecord)
       &&(value.baseline.plan===null||validPlan(value.baseline.plan)))
+    &&(!value.transferBaseline||Array.isArray(value.transferBaseline.records)
+      &&value.transferBaseline.records.every(validRecord)
+      &&(value.transferBaseline.plan===null||validPlan(value.transferBaseline.plan)))
     &&value.workout&&(['monday','friday'].includes(value.workout.day)||value.workout.day===null)
     &&Array.isArray(value.workout.draft)&&value.workout.draft.length<=20
     &&value.workout.draft.every(a=>!!ex(a.exercise)&&Number.isFinite(a.weight)&&a.weight>=0&&a.weight<=2000
@@ -110,7 +113,7 @@ function persistLocal(uid=session.user?.uid||null){
 function restoreWorkout(saved){
   if(saved?.date===today()){
     workoutDay=saved.day;workoutDraft=structuredClone(saved.draft);workoutSaved=saved.saved;
-    workoutModified=saved.modified??(saved.saved||saved.draft.some(a=>a.done||a.changed));
+    workoutModified=saved.modified??(saved.saved||saved.day!==scheduledDay()||saved.draft.some(a=>a.done||a.changed));
   }else resetWorkout(scheduledDay());
 }
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -124,6 +127,11 @@ function mergeLocalData(remote,...locals){
       for(const [id,record] of current)if(record.source!=='demo'&&!same(record,baseline.get(id)))byId.set(id,record);
       for(const id of baseline.keys())if(!current.has(id))byId.delete(id);
       if(local.plan&&!same(local.plan,local.baseline.plan||defaultPlan))nextPlan=local.plan;
+    }else if(local.transferBaseline){
+      const baseline=new Map(local.transferBaseline.records.map(r=>[r.id,r]));
+      for(const [id,record] of current)if(record.source!=='demo'&&!same(record,baseline.get(id)))byId.set(id,record);
+      for(const id of baseline.keys())if(!current.has(id))byId.delete(id);
+      if(local.plan&&!same(local.plan,local.transferBaseline.plan||defaultPlan))nextPlan=local.plan;
     }else{
       for(const record of current.values())if(record.source!=='demo')byId.set(record.id,record);
       if(local.plan&&!same(local.plan,defaultPlan))nextPlan=local.plan;
@@ -131,11 +139,25 @@ function mergeLocalData(remote,...locals){
   }
   return {records:[...byId.values()],plan:structuredClone(nextPlan)};
 }
+function hasWorkoutChanges(snapshot){
+  const workout=snapshot?.workout;
+  return !!workout&&(workout.modified??(workout.saved||workout.day!==scheduledDay()||workout.draft.some(a=>a.done||a.changed)));
+}
 function setCloudBaseline(uid,data){
   const snapshot=localSnapshot(uid);
   snapshot.baseline={records:structuredClone(data.records),plan:data.plan?structuredClone(data.plan):null};
   try {localStorage.setItem(localKey(uid),JSON.stringify(snapshot));}
   catch {toast('Не удалось сохранить состояние синхронизации на этом устройстве.');}
+}
+function markGuestSynced(snapshot){
+  if(!snapshot)return;
+  const guest=readSnapshot(null)||localSnapshot(null);
+  guest.transferBaseline={
+    records:(snapshot.records||[]).filter(r=>r.source!=='demo').map(r=>structuredClone(r)),
+    plan:snapshot.plan?structuredClone(snapshot.plan):null
+  };
+  try {localStorage.setItem(localKey(null),JSON.stringify(guest));}
+  catch {toast('Не удалось сохранить отметку о переносе гостевых изменений.');}
 }
 function legacyRecords(){
   try {const value=JSON.parse(localStorage.getItem(storageKey)||'null');return Array.isArray(value)?value.filter(validRecord):[];} catch{return [];}
@@ -553,7 +575,7 @@ function getLocalData(uid){
   return localSnapshot(null);
 }
 window.journalApp={setSession,receiveCloud,cloudStatus,openAuth,validRecord,validPlan,mergeLocalData,
-  getLocalData,getSessionUser:()=>session.user?.uid||null,setCloudBaseline,toast,
+  getLocalData,getSessionUser:()=>session.user?.uid||null,hasWorkoutChanges,setCloudBaseline,markGuestSynced,toast,
   getData:()=>({records:structuredClone(records),plan:structuredClone(plan)})};
 const savedGuest=readSnapshot(null);
 if(savedGuest){records=structuredClone(savedGuest.records);plan=structuredClone(savedGuest.plan);restoreWorkout(savedGuest.workout);entryDraft=savedGuest.entryDraft||null;}

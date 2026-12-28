@@ -67,20 +67,23 @@ async function loadUser(user) {
     if (generation !== authGeneration || auth.currentUser?.uid !== user.uid) return;
     const guestLocal = transferGuest ? appUI.getLocalData() : null;
     const merged = appUI.mergeLocalData(data, userLocal, guestLocal);
-    const guestWorkoutChanged = guestLocal?.workout?.modified
-      ?? (guestLocal?.workout?.saved||guestLocal?.workout?.draft?.some(a=>a.done||a.changed));
-    const workoutSource = transferGuest&&guestWorkoutChanged ? guestLocal : userLocal||guestLocal;
-    const draftSource = transferGuest&&guestLocal?.entryDraft ? guestLocal : userLocal||guestLocal;
+    const workoutSource = transferGuest&&appUI.hasWorkoutChanges(guestLocal) ? guestLocal
+      : appUI.hasWorkoutChanges(userLocal) ? userLocal : null;
+    const draftSource = transferGuest&&guestLocal?.entryDraft ? guestLocal : userLocal;
     const localState = {workout:workoutSource?.workout,entryDraft:draftSource?.entryDraft||null};
     const state = {
       uid:user.uid, baseline:copy(data), pending:0, dirty:false, version:0,
-      queue:Promise.resolve(), unsub:[], timer:null
+      queue:Promise.resolve(), unsub:[], timer:null, guestSnapshot:transferGuest?guestLocal:null
     };
     active = state;
     appUI.setSession({uid:user.uid, displayName:user.displayName, email:user.email}, merged,
       'Синхронизировано', true, localState);
     appUI.setCloudBaseline(user.uid, data);
     if (!same(data, merged)) save(merged);
+    else if (state.guestSnapshot) {
+      appUI.markGuestSynced(state.guestSnapshot);
+      state.guestSnapshot = null;
+    }
     const changed = snap => {
       if (!snap.metadata.fromCache && !snap.metadata.hasPendingWrites) scheduleRefresh(state);
     };
@@ -93,10 +96,9 @@ async function loadUser(user) {
       const fallback = userLocal
         ? appUI.mergeLocalData(userLocal,guestLocal)
         : guestLocal||{records:[],plan:null};
-      const guestWorkoutChanged = guestLocal?.workout?.modified
-        ?? (guestLocal?.workout?.saved||guestLocal?.workout?.draft?.some(a=>a.done||a.changed));
-      const workoutSource = transferGuest&&guestWorkoutChanged ? guestLocal : userLocal||guestLocal;
-      const draftSource = transferGuest&&guestLocal?.entryDraft ? guestLocal : userLocal||guestLocal;
+      const workoutSource = transferGuest&&appUI.hasWorkoutChanges(guestLocal) ? guestLocal
+        : appUI.hasWorkoutChanges(userLocal) ? userLocal : null;
+      const draftSource = transferGuest&&guestLocal?.entryDraft ? guestLocal : userLocal;
       appUI.setSession({uid:user.uid, displayName:user.displayName, email:user.email},
         fallback, message(error) + ' Повторите синхронизацию.', true,
         {workout:workoutSource?.workout,entryDraft:draftSource?.entryDraft||null});
@@ -125,6 +127,10 @@ async function writeChanges(state, target) {
   }
   state.baseline = copy(target);
   appUI.setCloudBaseline(state.uid, target);
+  if(state.guestSnapshot){
+    appUI.markGuestSynced(state.guestSnapshot);
+    state.guestSnapshot = null;
+  }
 }
 function save(data) {
   const state = active;
