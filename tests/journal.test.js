@@ -252,6 +252,26 @@ test('workout saves only checked exercises with edited values once', () => {
   assert.equal(data.records.at(-1).day,'monday');
   assert.equal(app.run('workoutSaved'),true);
 });
+test('changing a workout metric automatically checks the exercise in both editors', () => {
+  const app=createApp();
+  app.run("resetWorkout('monday'); openEntry(null,'friday')");
+  for(const [field,value,set] of [['weight',22.5,undefined],['sets',4,undefined],['reps',11,0]]){
+    for(const journal of [false,true]){
+      app.run(`{
+        const row=${journal?'entryDraft.rows':'workoutDraft'}[0];
+        row.done=false;
+        const previous=workoutMetricValue(row,'${field}',${set});
+        applyWorkoutMetric(row,'${field}',previous,${set},row.reps,${journal});
+      }`);
+      assert.equal(app.run((journal?'entryDraft.rows':'workoutDraft')+'[0].done'),false);
+      app.run(`{
+        const row=${journal?'entryDraft.rows':'workoutDraft'}[0];
+        applyWorkoutMetric(row,'${field}',${value},${set},[...row.reps],${journal});
+      }`);
+      assert.equal(app.run((journal?'entryDraft.rows':'workoutDraft')+'[0].done'),true);
+    }
+  }
+});
 test('guest edits and unfinished workout are saved locally and restored', () => {
   const app=createApp();
   app.run('toast=()=>{}; records.push({...initial[0],id:"local-entry",source:"manual"}); resetWorkout("monday")');

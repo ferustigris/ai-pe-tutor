@@ -475,6 +475,16 @@ function updateWorkoutProgress(journal=false){
 function workoutMetricValue(a,field,set){
   return field==='sets'?a.reps.length:field==='reps'?a.reps[set]:a.weight;
 }
+function syncWorkoutCheck(a,journal=false){
+  const index=(journal?entryDraft?.rows:workoutDraft)?.indexOf(a);
+  if(index==null||index<0)return;
+  const root=document.querySelector(journal?'#entry-dialog':'#content');
+  const check=root?.querySelector?.('[data-workout-check="'+index+'"]');
+  if(!check?.closest)return;
+  check.checked=a.done;
+  check.closest('.workout-row')?.classList.toggle('done',a.done);
+  updateWorkoutProgress(journal);
+}
 function applyWorkoutMetric(a,field,value,set,originalReps=a?.reps,journal=false){
   const meta=workoutFields[field];
   if(!a||!meta||!Number.isFinite(value)||value<meta.min||value>meta.max||(field!=='weight'&&!Number.isInteger(value)))return false;
@@ -484,7 +494,8 @@ function applyWorkoutMetric(a,field,value,set,originalReps=a?.reps,journal=false
     else if(field==='reps')a.reps[set]=value;
     else a.weight=value;
     if(field==='weight'||field==='sets')delete a.setWeights;
-    a.changed=true;if(!journal)workoutModified=true;persistLocal();
+    a.changed=true;a.done=true;if(!journal)workoutModified=true;
+    syncWorkoutCheck(a,journal);persistLocal();
   }
   return true;
 }
@@ -493,7 +504,7 @@ function editWorkoutMetric(button){
   const [index,field,setIndex]=button.dataset.inline.split(':'), a=(journal?entryDraft?.rows:workoutDraft)?.[Number(index)], meta=workoutFields[field];
   if(!a||!meta)return;
   const set=Number(setIndex), original=workoutMetricValue(a,field,set), originalReps=[...a.reps];
-  const originalChanged=a.changed, originalModified=workoutModified, originalWeights=a.setWeights?[...a.setWeights]:null;
+  const originalChanged=a.changed, originalDone=a.done, originalModified=workoutModified, originalWeights=a.setWeights?[...a.setWeights]:null;
   const repButtons=button.closest('.workout-metrics').querySelector('.workout-rep-buttons');
   const input=document.createElement('input');
   input.type='number';input.min=meta.min;input.max=meta.max;input.step=meta.step;input.value=original;
@@ -512,6 +523,7 @@ function editWorkoutMetric(button){
       if(field==='weight')a.weight=original;
       else a.reps=originalReps;
       if(originalChanged===undefined)delete a.changed;else a.changed=originalChanged;
+      a.done=originalDone;syncWorkoutCheck(a,journal);
       if(originalWeights)a.setWeights=originalWeights;
       workoutModified=originalModified;
       persistLocal();
