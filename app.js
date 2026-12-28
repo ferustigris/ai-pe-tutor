@@ -50,20 +50,93 @@ let records=structuredClone(initial);
 let session={user:null,status:'Демо',configured:false};
 function scheduledDay(date=new Date()){return ({1:'monday',5:'friday'})[date.getDay()]||null;}
 let workoutDay=scheduledDay(), workoutDraft=[], workoutSaved=false;
-function makeWorkout(day){return day?plan[day].map(([exercise,weight,sets,reps])=>({exercise,weight,sets,reps,done:false})):[];}
+function previousEntry(exercise,day){
+  return records.filter(r=>r.exercise===exercise&&r.day===day&&r.source!=='demo')
+    .sort((a,b)=>(a.date||'').localeCompare(b.date||'')||(a.sequence??0)-(b.sequence??0)).at(-1);
+}
+function makeWorkout(day){
+  return day?plan[day].map(([exercise,weight,sets,reps])=>{
+    const old=previousEntry(exercise,day);
+    return old?{exercise,weight:old.setWeights?.at(-1)??old.weight,sets:old.reps.length,reps:old.reps.at(-1),done:false}
+      :{exercise,weight,sets,reps,done:false};
+  }):[];
+}
 function resetWorkout(day=scheduledDay()){workoutDay=day;workoutDraft=makeWorkout(day);workoutSaved=false;}
 resetWorkout();
 let page='workout', selected='pull', filter='all', metric='reps', progressDay='all', editing=null, pendingConfirm=null;
 const storageKey='training-journal-v1';
+const localStorageKey='training-journal-local-v1';
+function localKey(uid){return uid?localStorageKey+'-'+uid:localStorageKey+'-guest';}
+function localSnapshot(uid=session.user?.uid||null){
+  const baseline=readSnapshot(uid)?.baseline;
+  return {version:1,records:structuredClone(records),plan:structuredClone(plan),
+    workout:{day:workoutDay,draft:structuredClone(workoutDraft),saved:workoutSaved,date:today()},
+    ...(baseline?{baseline}: {})};
+}
+function validSnapshot(value){
+  return !!value&&value.version===1&&Array.isArray(value.records)&&value.records.every(validRecord)
+    &&new Set(value.records.map(r=>r.id)).size===value.records.length&&validPlan(value.plan)
+    &&(!value.baseline||Array.isArray(value.baseline.records)&&value.baseline.records.every(validRecord)
+      &&(value.baseline.plan===null||validPlan(value.baseline.plan)))
+    &&value.workout&&(['monday','friday'].includes(value.workout.day)||value.workout.day===null)
+    &&Array.isArray(value.workout.draft)&&value.workout.draft.length<=20
+    &&value.workout.draft.every(a=>!!ex(a.exercise)&&Number.isFinite(a.weight)&&a.weight>=0&&a.weight<=2000
+      &&Number.isInteger(a.sets)&&a.sets>0&&a.sets<=30&&Number.isInteger(a.reps)&&a.reps>0&&a.reps<=1000
+      &&typeof a.done==='boolean'&&(!('changed'in a)||typeof a.changed==='boolean'))
+    &&typeof value.workout.saved==='boolean'&&typeof value.workout.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value.workout.date);
+}
+function readSnapshot(uid){
+  try {
+    const raw=localStorage.getItem(localKey(uid));
+    if(!raw)return null;
+    const value=JSON.parse(raw);
+    if(validSnapshot(value))return value;
+    toast('Локальные данные повреждены и не загружены.');
+  } catch {toast('Не удалось прочитать локальные данные.');}
+  return null;
+}
+function persistLocal(uid=session.user?.uid||null){
+  try {localStorage.setItem(localKey(uid),JSON.stringify(localSnapshot(uid)));return true;}
+  catch {toast('Не удалось сохранить данные на этом устройстве.');return false;}
+}
+function restoreWorkout(saved){
+  if(saved?.date===today()){
+    workoutDay=saved.day;workoutDraft=structuredClone(saved.draft);workoutSaved=saved.saved;
+  }else resetWorkout(scheduledDay());
+}
+function mergeLocalData(remote,...locals){
+  const byId=new Map((remote?.records||[]).map(r=>[r.id,r]));
+  let nextPlan=remote?.plan||structuredClone(defaultPlan);
+  for(const local of locals.filter(Boolean)){
+    const current=new Map((local.records||[]).map(r=>[r.id,r]));
+    if(local.baseline){
+      const baseline=new Map(local.baseline.records.map(r=>[r.id,r]));
+      for(const [id,record] of current)if(record.source!=='demo'&&JSON.stringify(record)!==JSON.stringify(baseline.get(id)))byId.set(id,record);
+      for(const id of baseline.keys())if(!current.has(id))byId.delete(id);
+      if(local.plan&&JSON.stringify(local.plan)!==JSON.stringify(local.baseline.plan||defaultPlan))nextPlan=local.plan;
+    }else{
+      for(const record of current.values())if(record.source!=='demo')byId.set(record.id,record);
+      if(local.plan&&!same(local.plan,defaultPlan))nextPlan=local.plan;
+    }
+  }
+  return {records:[...byId.values()],plan:structuredClone(nextPlan)};
+}
+function setCloudBaseline(uid,data){
+  const snapshot=localSnapshot(uid);
+  snapshot.baseline={records:structuredClone(data.records),plan:data.plan?structuredClone(data.plan):null};
+  try {localStorage.setItem(localKey(uid),JSON.stringify(snapshot));}
+  catch {toast('Не удалось сохранить состояние синхронизации на этом устройстве.');}
+}
 function legacyRecords(){
   try {const value=JSON.parse(localStorage.getItem(storageKey)||'null');return Array.isArray(value)?value.filter(validRecord):[];} catch{return [];}
 }
 const navItems=[['workout','Тренировка','bar'],['overview','Обзор','grid'],['log','Журнал','log'],['plan','План','calendar'],['progress','Прогресс','trend']];
 function save(){
-  if(!session.user)return true;
+  const stored=persistLocal();
+  if(!session.user)return stored;
   if(!window.journalAuth){toast('Синхронизация недоступна');return false;}
   window.journalAuth.save({records:structuredClone(records),plan:structuredClone(plan)});
-  return true;
+  return stored;
 }
 function accountHtml(){
   const user=session.user;
@@ -76,13 +149,18 @@ function refreshAccount(){
   const el=document.querySelector('#account');if(el)el.innerHTML=accountHtml();
   const mobile=document.querySelector('#mobile-account');if(mobile)mobile.innerHTML=accountHtml();
 }
-function setSession(user,data,status,configured=true){
+function setSession(user,data,status,configured=true,localState=null){
+  const local=user?readSnapshot(user.uid):readSnapshot(null);
   session={user,status,configured};
   records=structuredClone(user?(data?.records||[]):initial);
   plan=structuredClone(user?(data?.plan||defaultPlan):defaultPlan);
-  page='workout';resetWorkout();
+  page='workout';
+  if(user)restoreWorkout(localState?.workout||local?.workout);
+  else if(local){records=structuredClone(local.records);plan=structuredClone(local.plan);restoreWorkout(local.workout);}
+  else resetWorkout(scheduledDay());
   document.querySelector('#entry-dialog')?.close();
   document.querySelector('#confirm-dialog')?.close();
+  persistLocal(user?.uid||null);
   shell();
 }
 function receiveCloud(userId,data){
@@ -91,6 +169,7 @@ function receiveCloud(userId,data){
   const planChanged=JSON.stringify(plan)!==JSON.stringify(nextPlan);
   records=structuredClone(data.records);plan=structuredClone(nextPlan);
   if(planChanged&&!workoutDraft.some(a=>a.done||a.changed))resetWorkout(workoutDay);
+  setCloudBaseline(userId,data);
   renderContent();
 }
 function cloudStatus(status,configured=session.configured){
@@ -149,7 +228,7 @@ function shell(){
     </aside>
     <main class="main"><header class="topbar"><div class="crumb">Журнал <span> / </span><strong>${title}</strong></div>
       <div class="header-actions"><div id="account" class="account">${accountHtml()}</div><button class="primary" data-action="add">${icon('plus',18)} Добавить запись</button></div></header>
-      <div class="content">${session.user?'':'<div class="demo-banner">Демо · вымышленные данные. Изменения гостя сохраняются только до перезагрузки. Войдите для личного журнала.</div>'}<div id="content"></div></div></main></div>
+      <div class="content">${session.user?'':'<div class="demo-banner">Демо · вымышленные данные. Ваши изменения сохраняются на этом устройстве. Войдите, чтобы перенести их в личный журнал.</div>'}<div id="content"></div></div></main></div>
     <input type="file" id="import-file" accept=".json,application/json" hidden>`;
   renderContent();
 }
@@ -218,7 +297,7 @@ function editWorkoutMetric(button){
   input.addEventListener('blur',()=>{
     const n=input.valueAsNumber;
     if(!cancel&&input.checkValidity()&&Number.isFinite(n)&&n>=meta.min&&n<=meta.max&&(field==='weight'||Number.isInteger(n))){
-      if(a[field]!==n){a[field]=n;a.changed=true;}
+      if(a[field]!==n){a[field]=n;a.changed=true;persistLocal();}
     }else if(!cancel)toast('Проверьте значение');
     button.querySelector('b').textContent=fmt(a[field]);
     input.replaceWith(button);
@@ -227,7 +306,7 @@ function editWorkoutMetric(button){
 }
 function chooseWorkout(day){
   if(!['monday','friday'].includes(day)||day===workoutDay&&!workoutSaved)return;
-  const apply=()=>{resetWorkout(day);renderContent();};
+  const apply=()=>{resetWorkout(day);persistLocal();renderContent();};
   if(!workoutSaved&&workoutDraft.some(a=>a.done||a.changed))confirmAction('Сменить план и сбросить текущие отметки и изменения?',apply);
   else apply();
 }
@@ -345,7 +424,7 @@ document.addEventListener('click',e=>{
       }).finally(()=>{b.disabled=false;});break;
     }
     case 'save-workout':saveWorkout();break;
-    case 'new-workout':resetWorkout(workoutDay);renderContent();break;
+    case 'new-workout':resetWorkout(workoutDay);persistLocal();renderContent();break;
     case 'signin':window.journalAuth?.signIn();break;
     case 'close-auth':document.querySelector('#auth-dialog').close();break;
     case 'signout':window.journalAuth?.signOut();break;
@@ -374,7 +453,7 @@ document.addEventListener('change',async e=>{
   const t=e.target;
   if(t.matches('[data-workout-check]')){
     const a=workoutDraft[Number(t.dataset.workoutCheck)];
-    if(a){a.done=t.checked;t.closest('.workout-row').classList.toggle('done',a.done);updateWorkoutProgress();}
+    if(a){a.done=t.checked;persistLocal();t.closest('.workout-row').classList.toggle('done',a.done);updateWorkoutProgress();}
   }
   if(t.matches('[data-exercise]')){selected=t.value;if(page==='progress')renderContent();else document.querySelector('#chart-body').innerHTML=chart();}
   if(t.matches('[data-metric]')){metric=t.value;renderContent();}
@@ -407,7 +486,7 @@ document.addEventListener('submit',e=>{
   const old=records.find(r=>r.id===editing);
   const rawWeights=String(f.get('setWeights')||'').trim();
   const setWeights=rawWeights?rawWeights.split(';').map(s=>s.trim()===''?NaN:Number(s.trim().replace(',','.'))):null;
-  const r={id:old?.id||crypto.randomUUID(),exercise:f.get('exercise'),day:f.get('day'),date:f.get('date')||null,weight:Number(f.get('weight')),reps,note:String(f.get('note')),source:old?.source||'manual',...(old?.sequence!=null?{sequence:old.sequence}:{}),...(setWeights?{setWeights}:{})};
+  const r={id:old?.id||crypto.randomUUID(),exercise:f.get('exercise'),day:f.get('day'),date:f.get('date')||null,weight:Number(f.get('weight')),reps,note:String(f.get('note')),source:old?.source==='demo'?'manual':old?.source||'manual',...(old?.sequence!=null?{sequence:old.sequence}:{}),...(setWeights?{setWeights}:{})};
   if(!validRecord(r)){toast('Проверьте вес и число повторений');return;}
   if(old)records[records.indexOf(old)]=r;else records.push(r);
   const ok=save();document.querySelector('#entry-dialog').close();selected=r.exercise;renderContent();if(ok)toast(session.user?'Запись отправлена на синхронизацию':'Изменено в демо');
@@ -415,5 +494,13 @@ document.addEventListener('submit',e=>{
 function validPlan(p){
   return p && ['monday','friday'].every(d=>Array.isArray(p[d])&&p[d].length<=20&&p[d].every(a=>Array.isArray(a)&&a.length===4&&!!ex(a[0])&&Number.isFinite(a[1])&&a[1]>=0&&a[1]<=2000&&Number.isInteger(a[2])&&a[2]>0&&a[2]<=30&&Number.isInteger(a[3])&&a[3]>0&&a[3]<=1000));
 }
-window.journalApp={setSession,receiveCloud,cloudStatus,openAuth,validRecord,validPlan,toast,getData:()=>({records:structuredClone(records),plan:structuredClone(plan)})};
+function getLocalData(uid){
+  if(uid)return readSnapshot(uid);
+  return localSnapshot(null);
+}
+window.journalApp={setSession,receiveCloud,cloudStatus,openAuth,validRecord,validPlan,mergeLocalData,
+  getLocalData,getSessionUser:()=>session.user?.uid||null,setCloudBaseline,toast,
+  getData:()=>({records:structuredClone(records),plan:structuredClone(plan)})};
+const savedGuest=readSnapshot(null);
+if(savedGuest){records=structuredClone(savedGuest.records);plan=structuredClone(savedGuest.plan);restoreWorkout(savedGuest.workout);}
 shell();

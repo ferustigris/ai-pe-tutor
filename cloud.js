@@ -59,16 +59,24 @@ async function loadUser(user) {
     appUI.setSession(null, null, 'Демо', true);
     return;
   }
+  const transferGuest = !appUI.getSessionUser();
+  const userLocal = appUI.getLocalData(user.uid);
   appUI.setSession(null, null, 'Загрузка личного журнала…', true);
   try {
     const data = await readData(user.uid);
     if (generation !== authGeneration || auth.currentUser?.uid !== user.uid) return;
+    const guestLocal = transferGuest ? appUI.getLocalData() : null;
+    const merged = appUI.mergeLocalData(data, userLocal, guestLocal);
+    const workoutState = userLocal?.workout ? userLocal : guestLocal;
     const state = {
       uid:user.uid, baseline:copy(data), pending:0, dirty:false, version:0,
       queue:Promise.resolve(), unsub:[], timer:null
     };
     active = state;
-    appUI.setSession({uid:user.uid, displayName:user.displayName, email:user.email}, data, 'Синхронизировано', true);
+    appUI.setSession({uid:user.uid, displayName:user.displayName, email:user.email}, merged,
+      'Синхронизировано', true, workoutState);
+    appUI.setCloudBaseline(user.uid, data);
+    if (!same(data, merged)) save(merged);
     const changed = snap => {
       if (!snap.metadata.fromCache && !snap.metadata.hasPendingWrites) scheduleRefresh(state);
     };
@@ -77,7 +85,10 @@ async function loadUser(user) {
     state.unsub.push(onSnapshot(planPath(user.uid), {includeMetadataChanges:true}, changed, failed));
   } catch (error) {
     if (generation === authGeneration) {
-      appUI.setSession(null, null, message(error) + ' Повторите вход для загрузки.', true);
+      const guestLocal = transferGuest ? appUI.getLocalData() : null;
+      const fallback = userLocal || guestLocal;
+      appUI.setSession({uid:user.uid, displayName:user.displayName, email:user.email},
+        fallback||{records:[],plan:null}, message(error) + ' Повторите синхронизацию.', true, fallback);
     }
   }
 }
@@ -102,6 +113,7 @@ async function writeChanges(state, target) {
     await batch.commit();
   }
   state.baseline = copy(target);
+  appUI.setCloudBaseline(state.uid, target);
 }
 function save(data) {
   const state = active;
@@ -196,7 +208,8 @@ async function logout() {
   }
   try { await signOut(auth); } catch (error) { appUI.toast(message(error)); }
 }
-window.journalAuth = {signIn:login, signOut:logout, signInGoogle, authenticate, save, retry:()=>save(appUI.getData())};
+window.journalAuth = {signIn:login, signOut:logout, signInGoogle, authenticate, save,
+  retry:()=>auth?.currentUser?loadUser(auth.currentUser):Promise.resolve()};
 async function init() {
   let config = null;
   for (const url of ['/firebase-web-config.json','/__/firebase/init.json']) {
