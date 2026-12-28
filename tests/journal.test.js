@@ -68,40 +68,98 @@ test('switching accounts clears previous records and restores demo on logout', (
 });
 test('all views render and chart metrics are finite', () => {
   const app=createApp();
-  for(const page of ['workout','overview','log','plan','progress']) {
+  for(const page of ['workout','overview','log','plan']) {
     app.run("page='"+page+"'; renderContent()");
     assert.doesNotMatch(app.elements.get('#content').innerHTML,/NaN|Infinity|undefined/);
   }
-  for(const metric of ['weight','reps','volume']) {
-    app.run("metric='"+metric+"'; renderContent()");
+  for(const metric of ['weight','reps','sets','volume']) {
+    app.run("page='overview'; overviewMetric='"+metric+"'; renderContent()");
     assert.doesNotMatch(app.elements.get('#content').innerHTML,/NaN|Infinity/);
   }
 });
-test('general view compares repetitions with plan by weekday and muscle group', () => {
+test('general view shows selectable actual metrics for every exercise in the latest 14 days', () => {
   const app=createApp();
   const records=[
     {id:'m-bench',exercise:'bench',day:'monday',weight:30,reps:[8,8,8],date:'2026-12-21',source:'manual'},
     {id:'m-incline',exercise:'incline',day:'monday',weight:20,reps:[8,8,8],date:'2026-12-21',source:'manual'},
     {id:'m-row',exercise:'row',day:'monday',weight:15,reps:[16,16,16],date:'2026-12-21',source:'manual'},
     {id:'f-bench',exercise:'bench',day:'friday',weight:30,reps:[10,10,10],date:'2026-12-25',source:'manual'},
-    {id:'f-incline',exercise:'incline',day:'friday',weight:20,reps:[10,10,10],date:'2026-12-25',source:'manual'},
+    {id:'f-incline',exercise:'incline',day:'friday',weight:20,reps:[10,10,9],date:'2026-12-25',source:'manual'},
     {id:'f-fly',exercise:'fly',day:'friday',weight:12,reps:[12,12],date:'2026-12-25',source:'manual'},
-    {id:'undated',exercise:'curl',day:'monday',weight:5,reps:[10],date:null,source:'history'}
+    {id:'undated',exercise:'curl',day:'monday',weight:5,reps:[10],date:null,source:'history'},
+    {id:'old',exercise:'curl',day:'monday',weight:4,reps:[8],date:'2026-12-10',source:'manual'}
   ];
   app.run(`records.splice(0,records.length,...${JSON.stringify(records)});page='overview';renderContent()`);
   const data=JSON.parse(app.run('JSON.stringify(generalChartData())'));
   assert.deepEqual(data.sessions.map(s=>s.date),['2026-12-21','2026-12-25']);
-  assert.deepEqual(data.sessions[0].groups['Грудь'],{actual:48,target:48});
-  assert.deepEqual(data.sessions[0].groups['Спина'],{actual:48,target:45});
-  assert.deepEqual(data.sessions[0].groups['Бицепс'],{actual:0,target:20});
-  assert.match(app.elements.get('#content').innerHTML,/General view/);
-  assert.match(app.elements.get('#content').innerHTML,/stroke-dasharray="5 5"/);
-  assert.match(app.elements.get('#content').innerHTML,/#c84646/);
-  assert.match(app.elements.get('#content').innerHTML,/#18834a/);
-  app.run("overviewMode='exercise';renderContent()");
-  assert.match(app.elements.get('#content').innerHTML,/data-exercise/);
-  app.run("page='progress';selected='bench';renderContent()");
-  assert.match(app.elements.get('#content').innerHTML,/value="weight" selected/);
+  assert.equal(data.exerciseIds.length,7);
+  assert.deepEqual(data.sessions[0].exercises.bench,{actual:24,target:24});
+  assert.deepEqual(data.sessions[0].exercises.row,{actual:48,target:30});
+  assert.equal(data.sessions[0].exercises.curl,null);
+  const html=app.elements.get('#content').innerHTML;
+  assert.match(html,/General view/);
+  assert.match(html,/Последние 14 дней/);
+  assert.match(html,/data-overview-metric/);
+  assert.match(html,/option value="reps" selected/);
+  assert.match(html,/option value="sets"/);
+  assert.match(html,/option value="weight"/);
+  assert.match(html,/stroke-width="1\.5"/);
+  assert.doesNotMatch(html,/stroke-dasharray="5 5"|факт и план/);
+  const highlights=[...html.matchAll(/<circle [^>]+r="9" fill="(#[0-9a-f]+)" fill-opacity="\.26"/g)].map(match=>match[1]);
+  assert.deepEqual(highlights.sort(),['#18834a','#c84646']);
+  assert.doesNotMatch(html,/План выполнен \/ выше/);
+  assert.match(html,/<details class="chart-info"><summary class="ghost">Инфо о графике<\/summary><p class="footnote">/);
+  assert.match(html,/21\.12\.2026/);
+  assert.match(html,/25\.12\.2026/);
+  assert.match(html,/По горизонтали — день недели и полная дата/);
+  assert.doesNotMatch(html,/data-overview-mode|data-exercise/);
+  const colors=[...html.matchAll(/<path d="[^"]*" fill="none" stroke="(#[0-9a-f]+)"/g)].map(match=>match[1]);
+  assert.equal(new Set(colors).size,4);
+  for(const name of ['Жим лёжа','Подтягивания','Тяга сидя в блоке','Наклонный жим штанги','Сгибания на бицепс','Разгибания на трицепс','Сведения в тренажёре']) {
+    assert.match(html,new RegExp(name));
+  }
+  app.run("overviewMetric='sets'; page='overview'; renderContent()");
+  let selectedMetric=app.elements.get('#content').innerHTML;
+  assert.match(selectedMetric,/aria-label="Подходы по упражнениям за последние 14 дней"/);
+  assert.deepEqual(JSON.parse(app.run('JSON.stringify(generalChartData().sessions[0].exercises.bench)')),{actual:3,target:3});
+  app.run("overviewMetric='weight'; renderContent()");
+  selectedMetric=app.elements.get('#content').innerHTML;
+  assert.match(selectedMetric,/aria-label="Вес по упражнениям за последние 14 дней"/);
+  assert.deepEqual(JSON.parse(app.run('JSON.stringify(generalChartData().sessions[0].exercises.bench)')),{actual:30,target:20});
+  app.run("overviewMetric='volume'; renderContent()");
+  assert.deepEqual(JSON.parse(app.run('JSON.stringify(generalChartData().sessions[0].exercises.bench)')),{actual:720,target:480});
+  const choose=(attr,value)=>app.dispatch('change',{target:{value,matches:selector=>selector===attr,closest:()=>null}});
+  choose('[data-overview-day]','monday');
+  const chart=app.elements.get('#chart-body').innerHTML;
+  assert.match(chart,/21\.12\.2026/);
+  assert.doesNotMatch(chart,/25\.12\.2026|10\.12\.2026/);
+  choose('[data-overview-day]','other');
+  assert.match(app.elements.get('#chart-body').innerHTML,/Нет записей/);
+  app.run("page='log'; renderContent()");
+  choose('[data-log-day]','friday');
+  choose('[data-filter]','bench');
+  const log=app.elements.get('#content').innerHTML;
+  assert.match(log,/История результатов.*data-log-day/s);
+  assert.deepEqual([...log.matchAll(/data-edit="([^"]+)"/g)].map(match=>match[1]),['f-bench']);
+  assert.doesNotMatch(app.elements.get('#app').innerHTML,/data-page="progress"/);
+});
+test('demo chart shows seven colored actual lines for the latest two weeks', () => {
+  const app=createApp();
+  const records=JSON.parse(app.run('JSON.stringify(records)'));
+  const ids=[...new Set(records.map(record=>record.exercise))];
+  assert.equal(ids.length,7);
+  for(const id of ids){
+    const samples=records.filter(record=>record.exercise===id);
+    assert.ok(new Set(samples.map(record=>record.date)).size>1,id+' needs multiple dated samples');
+    assert.ok(new Set(samples.map(record=>record.weight)).size>1,id+' needs changing weights');
+  }
+  app.run("page='overview';renderContent()");
+  const html=app.elements.get('#content').innerHTML;
+  const lineColors=[...html.matchAll(/<path d="[^"]*" fill="none" stroke="(#[0-9a-f]+)"/g)].map(match=>match[1]);
+  assert.equal(new Set(lineColors).size,7);
+  assert.match(html,/aria-label="Повторы по упражнениям за последние 14 дней"/);
+  assert.doesNotMatch(html,/stroke-dasharray="5 5"/);
+  assert.doesNotMatch(html,/data-exercise/);
 });
 test('workout schedule and selection use local weekdays', () => {
   const app=createApp();
@@ -116,24 +174,28 @@ test('workout schedule and selection use local weekdays', () => {
 });
 test('workout saves only checked exercises with edited values once', () => {
   const app=createApp();
-  app.run("toast=()=>{}; resetWorkout('monday'); workoutDraft[0].done=true; workoutDraft[0].weight=22.5; workoutDraft[0].sets=2; workoutDraft[0].reps=9; saveWorkout(); saveWorkout()");
+  const previousCount=app.ui.getData().records.length;
+  app.run("toast=()=>{}; resetWorkout('monday'); const row=workoutDraft[0]; row.done=true; applyWorkoutMetric(row,'weight',22.5); applyWorkoutMetric(row,'sets',2); applyWorkoutMetric(row,'reps',9,0); applyWorkoutMetric(row,'reps',7,1); saveWorkout(); saveWorkout()");
   const data=app.ui.getData();
-  assert.equal(data.records.length,6);
+  assert.equal(data.records.length,previousCount+1);
   assert.equal(data.records.at(-1).weight,22.5);
-  assert.deepEqual(Array.from(data.records.at(-1).reps),[9,9]);
+  assert.deepEqual(Array.from(data.records.at(-1).reps),[9,7]);
   assert.equal(data.records.at(-1).day,'monday');
   assert.equal(app.run('workoutSaved'),true);
 });
 test('guest edits and unfinished workout are saved locally and restored', () => {
   const app=createApp();
   app.run('toast=()=>{}; records.push({...initial[0],id:"local-entry",source:"manual"}); resetWorkout("monday")');
-  app.run("applyWorkoutMetric(workoutDraft[0],'weight',27.5); workoutDraft[0].done=true; workoutModified=true; persistLocal()");
+  app.run("applyWorkoutMetric(workoutDraft[0],'weight',27.5); applyWorkoutMetric(workoutDraft[0],'reps',6,1); workoutDraft[0].done=true; workoutModified=true; persistLocal()");
   const snapshot=JSON.parse(app.storage.get('training-journal-local-v1-guest'));
   assert.equal(snapshot.records.some(r=>r.id==='local-entry'),true);
   const restored=createApp(null,snapshot);
   assert.equal(restored.ui.getData().records.some(r=>r.id==='local-entry'),true);
   assert.equal(restored.run('workoutDraft[0].weight'),27.5);
   assert.equal(restored.run('workoutDraft[0].done'),true);
+  assert.equal(restored.run('workoutDraft[0].reps[1]'),6);
+  snapshot.workout.draft[0]={...snapshot.workout.draft[0],sets:2,reps:9};
+  assert.deepEqual(Array.from(createApp(null,snapshot).run('workoutDraft[0].reps')),[9,9]);
 });
 test('typing in an entry immediately saves a resumable local draft', () => {
   const app=createApp();
@@ -154,8 +216,7 @@ test('new workout defaults use the previous completed exercise values', () => {
   const app=createApp();
   app.run("records.push({id:'previous',exercise:'bench',day:'monday',weight:27.5,reps:[8,7],date:'2026-12-21',source:'manual'}); resetWorkout('monday')");
   assert.equal(app.run('workoutDraft[0].weight'),27.5);
-  assert.equal(app.run('workoutDraft[0].sets'),2);
-  assert.equal(app.run('workoutDraft[0].reps'),7);
+  assert.deepEqual(Array.from(app.run('workoutDraft[0].reps')),[8,7]);
 });
 test('login merge preserves cloud records and overlays local changes only', () => {
   const app=createApp();
@@ -216,8 +277,7 @@ test('first sign-in builds the default workout from cloud history', async () => 
   await cloud.load();
   await cloud.waitForWrites();
   assert.equal(app.run('workoutDraft[0].weight'),42.5);
-  assert.equal(app.run('workoutDraft[0].sets'),2);
-  assert.equal(app.run('workoutDraft[0].reps'),8);
+  assert.deepEqual(Array.from(app.run('workoutDraft[0].reps')),[10,8]);
 });
 test('validation and mixed set volume', () => {
   const app=createApp();

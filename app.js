@@ -9,6 +9,7 @@ const exercises = [
   {id:'triceps', name:'Разгибания на трицепс', es:'Extensión de tríceps en polea', group:'Трицепс', unit:'кг'},
   {id:'fly', name:'Сведения в тренажёре', es:'Aperturas en máquina', group:'Грудь', unit:'кг'}
 ];
+const exerciseColors={bench:'#4779bd',pull:'#8c62ae',row:'#d17b2f',incline:'#16856d',curl:'#b64b75',triceps:'#8a7b35',fly:'#3991a3'};
 // Fictional examples are safe to publish. Personal records are never bundled.
 const defaultPlan = {
   monday: [['bench',20,3,8],['pull',0,3,5],['row',15,3,10],['incline',15,3,8],['curl',5,2,10],['triceps',10,2,10]],
@@ -16,10 +17,31 @@ const defaultPlan = {
 };
 const initial = [
   {id:'demo-1',exercise:'bench',day:'monday',weight:20,reps:[8,8,7],date:'2025-01-06',note:'Пример записи.',source:'demo'},
-  {id:'demo-2',exercise:'bench',day:'monday',weight:20,reps:[8,8,8],date:'2025-01-13',note:'Пример записи.',source:'demo'},
+  {id:'demo-2',exercise:'bench',day:'monday',weight:21,reps:[8,8,8],date:'2025-01-13',note:'Пример записи.',source:'demo'},
   {id:'demo-3',exercise:'pull',day:'monday',weight:0,reps:[5,4,4],date:'2025-01-06',note:'Пример записи.',source:'demo'},
   {id:'demo-4',exercise:'pull',day:'monday',weight:0,reps:[5,5,5],date:'2025-01-13',note:'Пример записи.',source:'demo'},
-  {id:'demo-5',exercise:'row',day:'friday',weight:12,reps:[12,12,12],date:'2025-01-17',note:'Пример записи.',source:'demo'}
+  {id:'demo-5',exercise:'row',day:'friday',weight:12,reps:[12,12,12],date:'2025-01-17',note:'Пример записи.',source:'demo'},
+  {id:'demo-6',exercise:'row',day:'monday',weight:15,reps:[10,10,9],date:'2025-01-06',note:'Пример записи.',source:'demo'},
+  {id:'demo-7',exercise:'row',day:'monday',weight:16,reps:[10,10,10],date:'2025-01-13',note:'Пример записи.',source:'demo'},
+  {id:'demo-8',exercise:'incline',day:'monday',weight:15,reps:[8,8,7],date:'2025-01-06',note:'Пример записи.',source:'demo'},
+  {id:'demo-9',exercise:'incline',day:'monday',weight:16,reps:[8,9,8],date:'2025-01-13',note:'Пример записи.',source:'demo'},
+  {id:'demo-10',exercise:'curl',day:'monday',weight:5,reps:[10,9],date:'2025-01-06',note:'Пример записи.',source:'demo'},
+  {id:'demo-11',exercise:'curl',day:'monday',weight:5.5,reps:[10,10],date:'2025-01-13',note:'Пример записи.',source:'demo'},
+  {id:'demo-12',exercise:'triceps',day:'monday',weight:10,reps:[10,10],date:'2025-01-06',note:'Пример записи.',source:'demo'},
+  {id:'demo-13',exercise:'triceps',day:'monday',weight:11,reps:[11,10],date:'2025-01-13',note:'Пример записи.',source:'demo'},
+  {id:'demo-14',exercise:'bench',day:'friday',weight:14,reps:[10,9,10],date:'2025-01-10',note:'Пример записи.',source:'demo'},
+  {id:'demo-15',exercise:'pull',day:'friday',weight:1,reps:[5,5,4],date:'2025-01-10',note:'Пример записи.',source:'demo'},
+  {id:'demo-16',exercise:'row',day:'friday',weight:11,reps:[12,12,11],date:'2025-01-10',note:'Пример записи.',source:'demo'},
+  {id:'demo-17',exercise:'incline',day:'friday',weight:11,reps:[10,10,9],date:'2025-01-10',note:'Пример записи.',source:'demo'},
+  {id:'demo-18',exercise:'fly',day:'friday',weight:9,reps:[12,11],date:'2025-01-10',note:'Пример записи.',source:'demo'},
+  {id:'demo-19',exercise:'curl',day:'friday',weight:3.5,reps:[12,12],date:'2025-01-10',note:'Пример записи.',source:'demo'},
+  {id:'demo-20',exercise:'triceps',day:'friday',weight:7,reps:[12,12],date:'2025-01-10',note:'Пример записи.',source:'demo'},
+  {id:'demo-21',exercise:'bench',day:'friday',weight:16,reps:[10,10,11],date:'2025-01-17',note:'Пример записи.',source:'demo'},
+  {id:'demo-22',exercise:'pull',day:'friday',weight:2,reps:[5,5,5],date:'2025-01-17',note:'Пример записи.',source:'demo'},
+  {id:'demo-23',exercise:'incline',day:'friday',weight:12,reps:[10,9,10],date:'2025-01-17',note:'Пример записи.',source:'demo'},
+  {id:'demo-24',exercise:'fly',day:'friday',weight:10,reps:[12,12],date:'2025-01-17',note:'Пример записи.',source:'demo'},
+  {id:'demo-25',exercise:'curl',day:'friday',weight:5,reps:[12,12],date:'2025-01-17',note:'Пример записи.',source:'demo'},
+  {id:'demo-26',exercise:'triceps',day:'friday',weight:9,reps:[12,12],date:'2025-01-17',note:'Пример записи.',source:'demo'}
 ];
 let plan=structuredClone(defaultPlan);
 const references = ['План содержит ориентиры. Подбирайте нагрузку по технике и самочувствию.'];
@@ -28,7 +50,6 @@ const icons = {
   grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
   log:'<path d="M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8 8h8M8 12h8M8 16h5"/>',
   calendar:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18"/>',
-  trend:'<path d="m3 17 6-6 4 4 8-10m-6 0h6v6"/>',
   plus:'<path d="M12 5v14M5 12h14"/>',
   menu:'<path d="M3 6h18M3 12h18M3 18h18"/>',
   bar:'<path d="M2 12h4m12 0h4M6 7h3v10H6zm9 0h3v10h-3zM9 12h6"/>',
@@ -46,6 +67,7 @@ const fmt = n => Number(n).toLocaleString('ru-RU',{maximumFractionDigits:2});
 const dayName = d => ({monday:'Понедельник',friday:'Пятница',other:'Другой день'}[d]||'Другой день');
 const weightText = (id,w) => id==='pull' ? (w ? 'вес тела + '+fmt(w)+' кг' : 'вес тела') : fmt(w)+' кг';
 const total = r => r.reps.reduce((a,b)=>a+b,0);
+const validRep = n => Number.isInteger(n)&&n>0&&n<=1000;
 let records=structuredClone(initial);
 let session={user:null,status:'Демо',configured:false};
 function scheduledDay(date=new Date()){return ({1:'monday',5:'friday'})[date.getDay()]||null;}
@@ -57,13 +79,13 @@ function previousEntry(exercise,day){
 function makeWorkout(day){
   return day?plan[day].map(([exercise,weight,sets,reps])=>{
     const old=previousEntry(exercise,day);
-    return old?{exercise,weight:old.setWeights?.at(-1)??old.weight,sets:old.reps.length,reps:old.reps.at(-1),done:false}
-      :{exercise,weight,sets,reps,done:false};
+    return old?{exercise,weight:old.setWeights?.at(-1)??old.weight,reps:[...old.reps],done:false}
+      :{exercise,weight,reps:Array(sets).fill(reps),done:false};
   }):[];
 }
 function resetWorkout(day=scheduledDay()){workoutDay=day;workoutDraft=makeWorkout(day);workoutSaved=false;workoutModified=false;}
 resetWorkout();
-let page='workout', selected='pull', filter='all', metric='weight', progressDay='all', overviewMode='general', editing=null, pendingConfirm=null;
+let page='workout', selected='pull', filter='all', logDay='all', overviewMetric='reps', overviewDay='all', editing=null, pendingConfirm=null;
 const storageKey='training-journal-v1';
 const localStorageKey='training-journal-local-v1';
 function localKey(uid){return uid?localStorageKey+'-'+uid:localStorageKey+'-guest';}
@@ -73,6 +95,10 @@ function localSnapshot(uid=session.user?.uid||null){
     workout:{day:workoutDay,draft:structuredClone(workoutDraft),saved:workoutSaved,modified:workoutModified,date:today()},
     entryDraft:entryDraft?structuredClone(entryDraft):null,
     ...(baseline?{baseline}: {}),...(transferBaseline?{transferBaseline}: {})};
+}
+function validWorkoutReps(a){
+  return Array.isArray(a.reps)?a.reps.length>0&&a.reps.length<=30&&a.reps.every(validRep)
+    :Number.isInteger(a.sets)&&a.sets>0&&a.sets<=30&&validRep(a.reps);
 }
 function validSnapshot(value){
   return !!value&&value.version===1&&Array.isArray(value.records)&&value.records.every(validRecord)
@@ -85,7 +111,7 @@ function validSnapshot(value){
     &&value.workout&&(['monday','friday'].includes(value.workout.day)||value.workout.day===null)
     &&Array.isArray(value.workout.draft)&&value.workout.draft.length<=20
     &&value.workout.draft.every(a=>!!ex(a.exercise)&&Number.isFinite(a.weight)&&a.weight>=0&&a.weight<=2000
-      &&Number.isInteger(a.sets)&&a.sets>0&&a.sets<=30&&Number.isInteger(a.reps)&&a.reps>0&&a.reps<=1000
+      &&validWorkoutReps(a)
       &&typeof a.done==='boolean'&&(!('changed'in a)||typeof a.changed==='boolean'))
     &&typeof value.workout.saved==='boolean'&&(!('modified'in value.workout)||typeof value.workout.modified==='boolean')
     &&typeof value.workout.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value.workout.date)
@@ -112,7 +138,7 @@ function persistLocal(uid=session.user?.uid||null){
 }
 function restoreWorkout(saved){
   if(saved?.date===today()){
-    workoutDay=saved.day;workoutDraft=structuredClone(saved.draft);workoutSaved=saved.saved;
+    workoutDay=saved.day;workoutDraft=saved.draft.map(({sets,reps,...row})=>({...row,reps:Array.isArray(reps)?[...reps]:Array(sets).fill(reps)}));workoutSaved=saved.saved;
     workoutModified=saved.modified??(saved.saved||saved.day!==scheduledDay()||saved.draft.some(a=>a.done||a.changed));
   }else resetWorkout(scheduledDay());
 }
@@ -162,7 +188,7 @@ function markGuestSynced(snapshot){
 function legacyRecords(){
   try {const value=JSON.parse(localStorage.getItem(storageKey)||'null');return Array.isArray(value)?value.filter(validRecord):[];} catch{return [];}
 }
-const navItems=[['workout','Тренировка','bar'],['overview','Обзор','grid'],['log','Журнал','log'],['plan','План','calendar'],['progress','Прогресс','trend']];
+const navItems=[['workout','Тренировка','bar'],['overview','Обзор','grid'],['log','Журнал','log'],['plan','План','calendar']];
 function save(){
   const stored=persistLocal();
   if(!session.user)return stored;
@@ -267,56 +293,61 @@ function shell(){
 }
 function stat(label,value,note,ic){return `<div class="stat"><div class="stat-label">${icon(ic,16)}${label}</div><div class="stat-value">${value}</div><div class="stat-note">${note}</div></div>`;}
 function exerciseSelect(id,attr='data-exercise'){return `<select class="select" ${attr} aria-label="Упражнение">${exercises.map(e=>`<option value="${e.id}" ${id===e.id?'selected':''}>${e.name}</option>`).join('')}</select>`;}
-function exerciseChart(){
-  const all=ordered(selected), items=all.slice(-2);
-  if(!items.length)return '<div class="empty">Добавьте первую запись для этого упражнения.</div>';
-  const maxSets=Math.max(...items.map(r=>r.reps.length));
-  const max=Math.max(5,Math.ceil(Math.max(...items.flatMap(r=>r.reps))/5)*5);
-  const x0=35, width=455, base=170, height=135, slot=width/maxSets;
-  const colors=['#aebdac','#638044'];
-  let s='';
-  for(let i=0;i<=4;i++){const y=base-height*i/4;s+=`<line x1="${x0}" y1="${y}" x2="490" y2="${y}" stroke="#e0e5dc" stroke-dasharray="${i?'4 4':'0'}"/><text x="26" y="${y+4}" text-anchor="end" fill="#66716c" font-size="11">${fmt(max*i/4)}</text>`;}
-  for(let j=0;j<maxSets;j++){
-    const bw=Math.max(2,Math.min(34,(slot*.75-4*(items.length-1))/items.length)), group=bw*items.length+4*(items.length-1), cx=x0+slot*(j+.5);
-    items.forEach((r,k)=>{if(r.reps[j]==null)return;const h=r.reps[j]/max*height;const x=cx-group/2+k*(bw+4);s+=`<rect x="${x}" y="${base-h}" width="${bw}" height="${h}" rx="4" fill="${colors[2-items.length+k]}"/><text x="${x+bw/2}" y="${base-h-5}" text-anchor="middle" fill="#334135" font-size="11" font-weight="600">${r.reps[j]}</text>`;});
-    s+=`<text x="${cx}" y="191" text-anchor="middle" fill="#66716c" font-size="11">№ ${j+1}</text>`;
-  }
-  const legend=items.map((r,k)=>`<span><i class="dot" style="background:${colors[2-items.length+k]}"></i>${k===items.length-1?'Последняя':'Предыдущая'} · ${recordWeight(r)}</span>`).join('');
-  return `<div class="chart"><svg viewBox="0 0 500 202" role="img" aria-label="Повторения по подходам в двух последних записях">${s}</svg></div><div class="legend">${legend}</div>`;
+function dayFilter(attr,selectedDay){
+  return `<select class="select" ${attr} aria-label="Фильтр по дню тренировки">${['all','monday','friday','other'].map(day=>`<option value="${day}" ${day===selectedDay?'selected':''}>${day==='all'?'Все дни':dayName(day)}</option>`).join('')}</select>`;
 }
+const overviewMetrics={reps:['Повторы','повт.'],sets:['Подходы','подх.'],weight:['Вес','кг'],volume:['Объём нагрузки','кг·повт.']};
 function generalChartData(){
   const bySession=new Map();
   for(const record of records){
-    if(!record.date||!plan[record.day])continue;
+    if(!record.date)continue;
     const key=record.date+'|'+record.day;
     if(!bySession.has(key))bySession.set(key,{date:record.date,day:record.day,records:[]});
     bySession.get(key).records.push(record);
   }
-  const groups=[...new Set(exercises.map(item=>item.group))];
-  const sessions=[...bySession.values()].sort((a,b)=>a.date.localeCompare(b.date)).slice(-8).map(session=>{
+  const exerciseIds=exercises.map(item=>item.id);
+  const datedSessions=[...bySession.values()].sort((a,b)=>a.date.localeCompare(b.date));
+  const latestDate=datedSessions.at(-1)?.date;
+  const cutoff=latestDate?new Date(Date.parse(latestDate+'T00:00:00Z')-13*86400000).toISOString().slice(0,10):null;
+  const sessions=datedSessions.filter(session=>session.date>=cutoff&&(overviewDay==='all'||session.day===overviewDay)).map(session=>{
     const values={};
-    for(const group of groups){
-      const actual=session.records.filter(record=>ex(record.exercise).group===group).reduce((sum,record)=>sum+total(record),0);
-      const target=plan[session.day].reduce((sum,[id,,sets,reps])=>sum+(ex(id).group===group?sets*reps:0),0);
-      values[group]=target||actual?{actual,target}:null;
+    for(const exercise of exerciseIds){
+      const entries=session.records.filter(record=>record.exercise===exercise);
+      if(!entries.length){values[exercise]=null;continue;}
+      const planned=(plan[session.day]||[]).find(([id])=>id===exercise);
+      const actual=overviewMetric==='weight'
+        ?(entries.at(-1).setWeights?.at(-1)??entries.at(-1).weight)
+        :entries.reduce((sum,record)=>sum+(overviewMetric==='sets'?record.reps.length:overviewMetric==='volume'?volume(record):total(record)),0);
+      const target=planned?({weight:planned[1],sets:planned[2],reps:planned[2]*planned[3],volume:planned[1]*planned[2]*planned[3]})[overviewMetric]:null;
+      values[exercise]={actual,target};
     }
-    return {date:session.date,day:session.day,groups:values};
+    return {date:session.date,day:session.day,exercises:values};
   });
-  return {groups,sessions};
+  return {exerciseIds,sessions};
 }
 function generalChart(){
-  const {groups,sessions}=generalChartData();
-  if(!sessions.length)return '<div class="empty">Добавьте датированную запись на тренировочный день, чтобы увидеть общую динамику.</div>';
-  const colors={'Грудь':'#4779bd','Спина':'#8c62ae','Бицепс':'#d17b2f','Трицепс':'#16856d'};
-  const left=44,right=494,top=19,base=167,height=137;
-  const maxValue=Math.max(5,...sessions.flatMap(s=>groups.flatMap(g=>s.groups[g]?[s.groups[g].actual,s.groups[g].target]:[])));
+  const {exerciseIds,sessions}=generalChartData();
+  if(!sessions.length)return '<div class="empty">Нет записей за этот период для выбранного дня.</div>';
+  const [metricName,unit]=overviewMetrics[overviewMetric];
+  const left=50,rightMargin=50;
+  const minWidth=left+Math.max(0,sessions.length-1)*78+rightMargin;
+  const width=Math.max(510,minWidth);
+  const right=width-rightMargin,base=151,height=126;
+  const maxValue=Math.max(5,...sessions.flatMap(s=>exerciseIds.flatMap(id=>s.exercises[id]?[s.exercises[id].actual]:[])));
   const ceiling=Math.ceil(maxValue/5)*5;
   const x=i=>sessions.length===1?(left+right)/2:left+i*(right-left)/(sessions.length-1);
   const y=value=>base-value/ceiling*height;
-  const line=(group,key)=>{
+  const dateLabels=sessions.map(session=>{
+    const date=new Date(session.date+'T12:00:00');
+    return {
+      weekday:date.toLocaleDateString('ru-RU',{weekday:'short'}),
+      date:date.toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric'})
+    };
+  });
+  const line=exercise=>{
     let path='',active=false;
     sessions.forEach((session,index)=>{
-      const point=session.groups[group], value=point?.[key];
+      const value=session.exercises[exercise]?.actual;
       if(value==null){active=false;return;}
       path+=(active?'L':'M')+x(index)+' '+y(value)+' ';
       active=true;
@@ -328,31 +359,34 @@ function generalChart(){
     const value=ceiling*i/4, yy=y(value);
     grid+=`<line x1="${left}" y1="${yy}" x2="${right}" y2="${yy}" stroke="#e0e5dc" stroke-dasharray="4 4"/><text x="${left-7}" y="${yy+4}" text-anchor="end" fill="#66716c" font-size="10">${fmt(value)}</text>`;
   }
-  let series='';
-  for(const group of groups){
-    const color=colors[group]||'#66716c';
-    const planPath=line(group,'target'), actualPath=line(group,'actual');
+  let highlights='',series='',points='';
+  for(const exercise of exerciseIds){
+    const color=exerciseColors[exercise]||'#66716c';
+    const actualPath=line(exercise);
     if(!actualPath)continue;
-    series+=`<path d="${planPath}" fill="none" stroke="${color}" stroke-width="1.7" stroke-dasharray="5 5" opacity=".65"/>`;
-    series+=`<path d="${actualPath}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linejoin="round"/>`;
+    series+=`<path d="${actualPath}" fill="none" stroke="${color}" stroke-width="1.5" stroke-linejoin="round"/>`;
     sessions.forEach((session,index)=>{
-      const point=session.groups[group];if(!point)return;
-      const statusColor=point.actual<point.target?'#c84646':point.actual>point.target?'#18834a':'#58a55c';
-      const label=new Date(session.date+'T12:00:00').toLocaleDateString('ru-RU',{weekday:'short',day:'2-digit',month:'2-digit'});
-      series+=`<circle cx="${x(index)}" cy="${y(point.actual)}" r="4.5" fill="${statusColor}" stroke="white" stroke-width="1.5"><title>${group} · ${label}: факт ${point.actual}, план ${point.target} повторений</title></circle>`;
+      const point=session.exercises[exercise];if(!point)return;
+      const difference=point.target==null?null:point.actual-point.target;
+      const statusText=difference==null?'нет цели в плане':difference<0?'ниже плана':difference>0?'выше плана':'точно по плану';
+      const label=`${dateLabels[index].weekday} · ${dateLabels[index].date}`;
+      const position=`cx="${x(index)}" cy="${y(point.actual)}"`;
+      if(difference){
+        highlights+=`<circle ${position} r="9" fill="${difference<0?'#c84646':'#18834a'}" fill-opacity=".26"/>`;
+      }
+      points+=`<circle ${position} r="3" fill="${color}" stroke="white" stroke-width="1"><title>${ex(exercise).name} · ${label}: ${fmt(point.actual)} ${unit} · ${statusText}</title></circle>`;
     });
   }
   const labels=sessions.map((session,index)=>{
-    const label=new Date(session.date+'T12:00:00').toLocaleDateString('ru-RU',{weekday:'short',day:'2-digit',month:'2-digit'});
-    return `<text x="${x(index)}" y="190" text-anchor="middle" fill="#66716c" font-size="9">${label}</text>`;
+    const label=dateLabels[index];
+    return `<text x="${x(index)}" y="175" text-anchor="middle" fill="#66716c" font-size="9">${label.weekday}</text><text x="${x(index)}" y="193" text-anchor="middle" fill="#66716c" font-size="10" font-weight="600">${label.date}</text>`;
   }).join('');
-  const legend=groups.filter(group=>sessions.some(s=>s.groups[group])).map(group=>
-    `<span><i class="dot" style="background:${colors[group]||'#66716c'}"></i>${group} · факт <i aria-hidden="true" style="width:18px;border-top:2px solid ${colors[group]||'#66716c'}"></i> план <i aria-hidden="true" style="width:18px;border-top:2px dashed ${colors[group]||'#66716c'}"></i></span>`
+  const legend=exerciseIds.map(id=>
+    `<span><i class="dot" style="background:${exerciseColors[id]||'#66716c'}"></i>${ex(id).name}</span>`
   ).join('');
-  return `<div class="chart"><svg viewBox="0 0 510 202" role="img" aria-label="Повторения по группам мышц: факт и план за последние ${sessions.length} тренировок">${grid}${series}${labels}</svg></div><div class="legend">${legend}</div><p class="footnote">Красный маркер — ниже плана; зелёный — план выполнен, тёмно-зелёный — выше плана. Пунктиром показан план.</p>`;
+  return `<div class="chart chart-scroll"><svg viewBox="0 0 ${width} 210" style="min-width:${minWidth}px" role="img" aria-label="${metricName} по упражнениям за последние 14 дней">${grid}<g aria-hidden="true" pointer-events="none">${highlights}</g>${series}${points}${labels}</svg></div><div class="legend">${legend}</div><details class="chart-info"><summary class="ghost">Инфо о графике</summary><p class="footnote">Линии показывают фактические значения выбранного показателя. У каждого упражнения свой цвет. Красный круг — ниже плана, зелёный — выше. Если результат точно по плану или цели нет, подсветки нет. По горизонтали — день недели и полная дата. Для подтягиваний вес и объём учитывают только дополнительную нагрузку.</p></details>`;
 }
-function overviewChart(){return overviewMode==='general'?generalChart():exerciseChart();}
-function chartPanel(){return `<section class="panel"><div class="panel-head"><div><h2>Общая динамика</h2><p class="sub">${overviewMode==='general'?'Повторения по дням недели и группам мышц · последние тренировки':'Повторения в двух последних записях'}</p></div><div class="filters"><select class="select" data-overview-mode aria-label="Вид графика"><option value="general" ${overviewMode==='general'?'selected':''}>General view</option><option value="exercise" ${overviewMode==='exercise'?'selected':''}>По упражнению</option></select>${overviewMode==='exercise'?exerciseSelect(selected):''}</div></div><div id="chart-body">${overviewChart()}</div></section>`;}
+function chartPanel(){return `<section class="panel"><div class="panel-head"><div><h2>Общая динамика</h2><p class="sub">General view · фактические результаты всех упражнений</p></div></div><div class="chart-controls"><label>Показатель <select class="select" data-overview-metric aria-label="Показатель графика">${Object.entries(overviewMetrics).map(([value,[label]])=>`<option value="${value}" ${overviewMetric===value?'selected':''}>${label}</option>`).join('')}</select></label>${dayFilter('data-overview-day',overviewDay)}<span class="chart-range">Последние 14 дней</span></div><div id="chart-body">${generalChart()}</div></section>`;}
 function nextPanel(){
   const picks=plan.monday.slice(0,4).map(([id,w,n,r])=>[id,weightText(id,w)+' · цель '+n+'×'+r]);
   return `<section class="panel"><div class="panel-head"><div><h2>Следующие цели</h2><p class="sub">Понедельник · из плана</p></div></div><div class="next-list">${picks.map(([id,n])=>`<div class="next-item"><div><b>${ex(id).name}</b><small>${n}</small></div><span class="pill">План</span></div>`).join('')}</div><button class="linkbtn" data-page="plan">Весь план →</button></section>`;
@@ -366,6 +400,9 @@ function overview(){
     <p class="footnote">Цели плана учитываются отдельно от выполненной работы.</p>`;
 }
 const workoutFields={weight:{label:'Вес, кг',min:0,max:2000,step:0.1},sets:{label:'Подходы',min:1,max:30,step:1},reps:{label:'Повторы',min:1,max:1000,step:1}};
+function workoutRepButtons(row,index){
+  return row.reps.map((reps,set)=>`<button class="metric-edit" data-inline="${index}:reps:${set}" aria-label="Изменить повторы, подход ${set+1}: ${esc(ex(row.exercise).name)}"><small>Подход ${set+1}</small><b>${fmt(reps)}</b></button>`).join('');
+}
 function workoutPage(){
   const date=new Date().toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'});
   const choices=`<div class="workout-choices" aria-label="Выбор тренировки">${['monday','friday'].map(d=>`<button class="day-choice ${workoutDay===d?'chosen':''}" data-workout-day="${d}" aria-pressed="${workoutDay===d}">${dayName(d)}</button>`).join('')}</div>`;
@@ -377,7 +414,8 @@ function workoutPage(){
     <div class="progress-track"><div id="workout-bar" style="width:${workoutDraft.length?100*completed/workoutDraft.length:0}%"></div></div>
     <div class="workout-list">${workoutDraft.map((a,i)=>`<article class="workout-row ${a.done?'done':''}"><label class="workout-check"><input type="checkbox" data-workout-check="${i}" ${a.done?'checked':''} aria-label="Выполнено: ${esc(ex(a.exercise).name)}"><span aria-hidden="true">✓</span></label>
       <div class="workout-name"><b>${esc(ex(a.exercise).name)}</b><small>${esc(ex(a.exercise).es)}</small></div>
-      <div class="workout-metrics">${Object.entries(workoutFields).map(([field,meta])=>`<button class="metric-edit" data-inline="${i}:${field}" aria-label="Изменить ${meta.label}: ${esc(ex(a.exercise).name)}"><small>${field==='weight'&&a.exercise==='pull'?'Доп. вес, кг':meta.label}</small><b>${fmt(a[field])}</b></button>`).join('')}</div></article>`).join('')}</div>
+      <div class="workout-metrics">${['weight','sets'].map(field=>`<button class="metric-edit" data-inline="${i}:${field}" aria-label="Изменить ${workoutFields[field].label}: ${esc(ex(a.exercise).name)}"><small>${field==='weight'&&a.exercise==='pull'?'Доп. вес, кг':workoutFields[field].label}</small><b>${fmt(field==='sets'?a.reps.length:a.weight)}</b></button>`).join('')}
+      <div class="workout-reps" role="group" aria-label="Повторы по подходам: ${esc(ex(a.exercise).name)}"><small>Повторы по подходам</small><div class="workout-rep-buttons">${workoutRepButtons(a,i)}</div></div></div></article>`).join('')}</div>
     <div class="workout-footer"><p class="sub">В журнал попадут только отмеченные упражнения.</p><button class="save-workout" data-action="save-workout" ${completed?'':'disabled'}>${icon('bar')} Сохранить тренировку</button></div></section>`;
 }
 function updateWorkoutProgress(){
@@ -387,33 +425,49 @@ function updateWorkoutProgress(){
   if(bar)bar.style.width=(workoutDraft.length?100*count/workoutDraft.length:0)+'%';
   if(button)button.disabled=!count;
 }
-function applyWorkoutMetric(a,field,value){
+function workoutMetricValue(a,field,set){
+  return field==='sets'?a.reps.length:field==='reps'?a.reps[set]:a.weight;
+}
+function applyWorkoutMetric(a,field,value,set,originalReps=a?.reps){
   const meta=workoutFields[field];
   if(!a||!meta||!Number.isFinite(value)||value<meta.min||value>meta.max||(field!=='weight'&&!Number.isInteger(value)))return false;
-  if(a[field]!==value){a[field]=value;a.changed=true;workoutModified=true;persistLocal();}
+  if(field==='reps'&&(!Number.isInteger(set)||set<0||set>=a.reps.length))return false;
+  if(workoutMetricValue(a,field,set)!==value){
+    if(field==='sets')a.reps=Array.from({length:value},(_,i)=>originalReps[i]??originalReps.at(-1));
+    else if(field==='reps')a.reps[set]=value;
+    else a.weight=value;
+    a.changed=true;workoutModified=true;persistLocal();
+  }
   return true;
 }
 function editWorkoutMetric(button){
-  const [index,field]=button.dataset.inline.split(':'), a=workoutDraft[Number(index)], meta=workoutFields[field];
+  const [index,field,setIndex]=button.dataset.inline.split(':'), a=workoutDraft[Number(index)], meta=workoutFields[field];
   if(!a||!meta)return;
-  const original=a[field], originalChanged=a.changed, originalModified=workoutModified;
+  const set=Number(setIndex), original=workoutMetricValue(a,field,set), originalReps=[...a.reps];
+  const originalChanged=a.changed, originalModified=workoutModified;
+  const repButtons=button.closest('.workout-metrics').querySelector('.workout-rep-buttons');
   const input=document.createElement('input');
-  input.type='number';input.min=meta.min;input.max=meta.max;input.step=meta.step;input.value=a[field];
-  input.className='metric-input';input.setAttribute('aria-label',meta.label);
+  input.type='number';input.min=meta.min;input.max=meta.max;input.step=meta.step;input.value=original;
+  input.className='metric-input';input.setAttribute('aria-label',button.getAttribute('aria-label'));
   let cancel=false;
   input.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key==='Escape'){e.preventDefault();cancel=e.key==='Escape';input.blur();}});
   input.addEventListener('input',()=>{
-    if(input.checkValidity())applyWorkoutMetric(a,field,input.valueAsNumber);
+    if(input.checkValidity()&&applyWorkoutMetric(a,field,input.valueAsNumber,set,originalReps)&&field==='sets'){
+      repButtons.innerHTML=workoutRepButtons(a,index);
+    }
   });
   input.addEventListener('blur',()=>{
     const n=input.valueAsNumber;
+    const previousCount=a.reps.length;
     if(cancel){
-      a[field]=original;
+      if(field==='weight')a.weight=original;
+      else a.reps=originalReps;
       if(originalChanged===undefined)delete a.changed;else a.changed=originalChanged;
       workoutModified=originalModified;
       persistLocal();
-    }else if(!input.checkValidity()||!applyWorkoutMetric(a,field,n))toast('Проверьте значение');
-    button.querySelector('b').textContent=fmt(a[field]);
+    }else if(!input.checkValidity()||!applyWorkoutMetric(a,field,n,set,originalReps))toast('Проверьте значение');
+    if(field==='sets'&&a.reps.length!==previousCount)repButtons.innerHTML=workoutRepButtons(a,index);
+    button.querySelector('b').textContent=fmt(workoutMetricValue(a,field,set));
     input.replaceWith(button);
   },{once:true});
   button.replaceWith(input);input.focus();input.select();
@@ -426,7 +480,7 @@ function chooseWorkout(day){
 }
 function saveWorkout(){
   if(workoutSaved||!workoutDay||!workoutDraft.some(a=>a.done))return;
-  const entries=workoutDraft.filter(a=>a.done).map(a=>({id:crypto.randomUUID(),exercise:a.exercise,day:workoutDay,date:today(),weight:a.weight,reps:Array(a.sets).fill(a.reps),note:'',source:'manual'}));
+  const entries=workoutDraft.filter(a=>a.done).map(a=>({id:crypto.randomUUID(),exercise:a.exercise,day:workoutDay,date:today(),weight:a.weight,reps:[...a.reps],note:'',source:'manual'}));
   if(!entries.every(validRecord)){toast('Проверьте показатели тренировки');return;}
   records.push(...entries);workoutSaved=true;workoutModified=true;save();renderContent();
   toast(session.user?'Тренировка отправлена на синхронизацию':'Тренировка сохранена в демо');
@@ -440,55 +494,23 @@ function planPage(){
   <p class="footnote">${references.map(esc).join(' ')}</p>`;
 }
 function logPage(){
-  const list=ordered().reverse().filter(r=>filter==='all'||r.exercise===filter);
-  return `<div class="page-head"><div class="eyebrow">Записи</div><h1>Журнал</h1><p class="sub">Фактические подходы и заметки.</p></div>
-    <div class="filters"><select class="select" data-filter aria-label="Фильтр по упражнению"><option value="all">Все упражнения</option>${exercises.map(e=>`<option value="${e.id}" ${filter===e.id?'selected':''}>${e.name}</option>`).join('')}</select></div>
+  const list=ordered().reverse().filter(r=>(filter==='all'||r.exercise===filter)&&(logDay==='all'||r.day===logDay));
+  return `<div class="page-head"><div class="eyebrow">Записи</div><h1>Журнал</h1><p class="sub">История результатов: вес, повторы по подходам и заметки.</p></div>
+    <div class="filters">${dayFilter('data-log-day',logDay)}<select class="select" data-filter aria-label="Фильтр по упражнению"><option value="all">Все упражнения</option>${exercises.map(e=>`<option value="${e.id}" ${filter===e.id?'selected':''}>${e.name}</option>`).join('')}</select></div>
     <div class="log-list">${list.length?list.map(r=>`<article class="log-row"><div><b>${ex(r.exercise)?.name||''} · ${recordWeight(r)}</b>
     <small>${dateLabel(r.date)} · ${dayName(r.day)} · ${r.source==='history'?'История':'Запись'}</small>
     <small>Подходы: ${r.reps.join(' – ')} · всего ${total(r)} повт.</small>${r.note?`<small>${esc(r.note)}</small>`:''}</div>
-    <div class="actions"><button class="iconbtn" data-edit="${esc(r.id)}" aria-label="Редактировать">${icon('edit',17)}</button><button class="iconbtn" data-delete="${esc(r.id)}" aria-label="Удалить">${icon('trash',17)}</button></div></article>`).join(''):'<div class="empty">Записей пока нет.</div>'}</div>
+    <div class="actions"><button class="iconbtn" data-edit="${esc(r.id)}" aria-label="Редактировать">${icon('edit',17)}</button><button class="iconbtn" data-delete="${esc(r.id)}" aria-label="Удалить">${icon('trash',17)}</button></div></article>`).join(''):`<div class="empty">${filter==='all'&&logDay==='all'?'Записей пока нет.':'Нет записей по выбранным фильтрам.'}</div>`}</div>
     <div class="side-actions">${session.user&&legacyRecords().length?'<button class="ghost" data-action="legacy">Импорт из браузера</button>':''}<button class="ghost" data-action="export">Экспорт JSON</button><button class="ghost" data-action="import">Импорт JSON</button></div>`;
 }
-function trendChart(all){
-  if(!all.length)return '<div class="empty">Добавьте запись для построения графика.</div>';
-  const value=r=>metric==='weight'?(r.setWeights?.at(-1)??r.weight):metric==='volume'?volume(r):total(r);
-  const vals=all.map(value), hi=Math.max(1,...vals), lo=Math.min(...vals);
-  const span=Math.max(hi-lo,hi*.15,1), floor=Math.max(0,lo-span*.2), ceiling=hi+span*.2;
-  const x=i=>all.length===1?260:46+i*440/(all.length-1);
-  const y=v=>164-(v-floor)/(ceiling-floor)*132;
-  let grid='';
-  for(let i=0;i<=4;i++){const v=floor+(ceiling-floor)*i/4, yy=y(v);
-    grid+=`<line x1="46" y1="${yy}" x2="486" y2="${yy}" stroke="#e0e5dc" stroke-dasharray="4 4"/><text x="38" y="${yy+4}" text-anchor="end" fill="#66716c" font-size="10">${fmt(v)}</text>`;}
-  const points=vals.map((v,i)=>`${x(i)},${y(v)}`).join(' ');
-  const dots=vals.map((v,i)=>`<circle cx="${x(i)}" cy="${y(v)}" r="4.5" fill="#638044" stroke="white" stroke-width="1.5"/>${all.length<=12?`<text x="${x(i)}" y="${y(v)-9}" text-anchor="middle" fill="#334135" font-size="11">${fmt(v)}</text>`:''}`).join('');
-  const unit=metric==='weight'?'кг':metric==='volume'?'кг·повт.':'повт.';
-  const delta=vals.length>1?vals.at(-1)-vals.at(-2):null;
-  return `<div class="chart"><svg viewBox="0 0 510 196" role="img" aria-label="Динамика показателя по записям">${grid}
-    ${all.length>1?`<polyline points="${points}" fill="none" stroke="#638044" stroke-width="2.5" stroke-linejoin="round"/>`:''}${dots}
-    <text x="46" y="188" fill="#66716c" font-size="11">Первая запись</text><text x="486" y="188" text-anchor="end" fill="#66716c" font-size="11">Последняя</text></svg></div>
-    <div class="legend"><span>Последнее значение · ${fmt(vals.at(-1))} ${unit}</span><span>${delta===null?'Нужна ещё одна запись для сравнения':'Изменение к прошлой записи · '+(delta>0?'+':'')+fmt(delta)+' '+unit}</span></div>`;
-}
-function progressPage(){
-  const all=ordered(selected).filter(r=>progressDay==='all'||r.day===progressDay);
-  return `<div class="page-head"><div class="eyebrow">Аналитика</div><h1>Прогресс</h1><p class="sub">Сравнение фактических результатов по упражнению.</p></div>
-    <section class="panel"><div class="panel-head"><div><h2>Динамика результатов</h2><p class="sub">По порядку записей</p></div>${exerciseSelect(selected)}</div>
-    <div class="filters" style="margin:15px 0 0"><select class="select" data-progress-day aria-label="День тренировок">
-    ${[['all','Все дни'],['monday','Понедельник'],['friday','Пятница'],['other','Другой день']].map(([v,n])=>`<option value="${v}" ${progressDay===v?'selected':''}>${n}</option>`).join('')}</select>
-    <select class="select" data-metric aria-label="Показатель">
-    ${[['reps','Повторения'],['weight','Вес'],['volume','Объём нагрузки']].map(([v,n])=>`<option value="${v}" ${metric===v?'selected':''}>${n}</option>`).join('')}</select></div>
-    ${trendChart(all)}${metric==='volume'&&selected==='pull'?'<p class="footnote">Для подтягиваний объём учитывает только дополнительный вес.</p>':''}</section>
-    <section class="panel" style="margin-top:16px"><h2>История результатов</h2>
-    ${all.length?all.map(r=>`<div class="plan-row"><div><b>${dateLabel(r.date)}</b><small>${dayName(r.day)} · ${recordWeight(r)}</small></div><div class="plan-numbers">${r.reps.join(' – ')}<small>${total(r)} повторений</small></div></div>`).join(''):'<div class="empty">Нет записей.</div>'}
-    </section><p class="footnote">Сравнивайте одинаковые упражнения, веса и число подходов. Большее число повторений само по себе не означает рост силы.</p>`;
-}
-function renderContent(){document.querySelector('#content').innerHTML=({workout:workoutPage,overview,log:logPage,plan:planPage,progress:progressPage}[page])();}
+function renderContent(){document.querySelector('#content').innerHTML=({workout:workoutPage,overview,log:logPage,plan:planPage}[page])();}
 function today(){const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');}
 function openEntry(id=null,day='monday'){
   const draft=id?null:entryDraft;
   const draftId=draft?.editingId&&records.some(r=>r.id===draft.editingId)?draft.editingId:null;
   editing=id||draftId;
   const old=records.find(r=>r.id===editing);
-  const exercise=draft?.exercise||old?.exercise||((page==='overview'||page==='progress')?selected:'bench');
+  const exercise=draft?.exercise||old?.exercise||(page==='overview'?selected:'bench');
   const d=draft?.day||old?.day||day, p=plan[d]?.find(a=>a[0]===exercise);
   const date=draft?.date??(old?old.date||'':today());
   const weight=draft?.weight??old?.weight??p?.[1]??0;
@@ -535,7 +557,7 @@ function exportData(){
 function validRecord(r){
   return !!r&&typeof r.id==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(r.id)&&!!ex(r.exercise)
     &&['monday','friday','other'].includes(r.day)&&Number.isFinite(r.weight)&&r.weight>=0&&r.weight<=2000
-    &&Array.isArray(r.reps)&&r.reps.length>0&&r.reps.length<=30&&r.reps.every(n=>Number.isInteger(n)&&n>0&&n<=1000)
+    &&Array.isArray(r.reps)&&r.reps.length>0&&r.reps.length<=30&&r.reps.every(validRep)
     &&(r.setWeights==null||Array.isArray(r.setWeights)&&r.setWeights.length===r.reps.length&&r.setWeights.every(w=>Number.isFinite(w)&&w>=0&&w<=2000))
     &&(r.note==null||typeof r.note==='string'&&r.note.length<=4000)
     &&(r.date===null||typeof r.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(r.date));
@@ -595,11 +617,10 @@ document.addEventListener('change',async e=>{
     const a=workoutDraft[Number(t.dataset.workoutCheck)];
     if(a){a.done=t.checked;workoutModified=true;persistLocal();t.closest('.workout-row').classList.toggle('done',a.done);updateWorkoutProgress();}
   }
-  if(t.matches('[data-overview-mode]')){overviewMode=t.value;renderContent();}
-  if(t.matches('[data-exercise]')){selected=t.value;if(page==='progress')renderContent();else document.querySelector('#chart-body').innerHTML=overviewChart();}
-  if(t.matches('[data-metric]')){metric=t.value;renderContent();}
-  if(t.matches('[data-progress-day]')){progressDay=t.value;renderContent();}
+  if(t.matches('[data-overview-metric]')){overviewMetric=t.value;document.querySelector('#chart-body').innerHTML=generalChart();}
+  if(t.matches('[data-overview-day]')){overviewDay=t.value;document.querySelector('#chart-body').innerHTML=generalChart();}
   if(t.matches('[data-filter]')){filter=t.value;renderContent();}
+  if(t.matches('[data-log-day]')){logDay=t.value;renderContent();}
   if(t.closest('#entry-form')&&(t.name==='exercise'||t.name==='day')){
     const f=t.form,d=f.elements.day.value,id=f.elements.exercise.value,p=plan[d]?.find(a=>a[0]===id);
     if(p){f.elements.weight.value=p[1];f.elements.reps.value=Array(p[2]).fill(p[3]).join(', ');}
