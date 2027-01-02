@@ -2,7 +2,9 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="theme-color" content="#17211f">
   <title>Тренировочный журнал</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -10,10 +12,16 @@
 </head>
 <body>
   <div id="app"></div>
+  <footer class="build-footer">Коммит <span id="build-commit" data-build="__BUILD_ID__">__COMMIT_ID__</span></footer>
+  <div id="app-update" class="app-update" role="status" hidden>
+    <span>Доступна новая версия приложения</span>
+    <button id="apply-app-update" type="button">Обновить</button>
+  </div>
   <dialog id="entry-dialog"></dialog>
   <dialog id="confirm-dialog"></dialog>
   <dialog id="auth-dialog"></dialog>
   <script src="app.js"></script>
+  <script src="app-update.js" defer></script>
   <script src="cloud.bundle.js" defer></script>
 </body>
 </html>

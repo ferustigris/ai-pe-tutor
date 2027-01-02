@@ -58,3 +58,17 @@ dialog:has(#training-form){width:min(620px,calc(100vw - 28px));max-height:calc(1
 .chart-legend-item[aria-pressed="true"]{font-weight:700}
 .chart-legend-item.muted{opacity:.42}
 .chart-legend-item.muted:hover,.chart-legend-item.muted:focus-visible{opacity:1}
+.app-update[hidden]{display:none}
+.app-update{position:fixed;z-index:20;bottom:calc(12px + env(safe-area-inset-bottom, 0px));left:50%;transform:translateX(-50%);display:flex;align-items:center;justify-content:space-between;gap:14px;width:min(440px,calc(100% - 24px));padding:12px 14px;background:var(--ink);color:white;border:1px solid #465349;border-radius:15px;box-shadow:0 6px 24px #17211f44;font-size:14px;font-weight:600}
+.app-update button{flex-shrink:0;background:var(--accent);color:var(--ink);padding:10px 15px;border-radius:10px;font-weight:750}
+.build-footer{padding:10px 16px calc(10px + env(safe-area-inset-bottom, 0px));text-align:center;color:var(--muted);font-size:12px}
+.build-footer span{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+.workout-comment{grid-column:2/-1;color:var(--muted);font-size:13px}
+.workout-comment summary{cursor:pointer;width:fit-content;font-weight:650}
+.workout-comment .field{margin:10px 0}
+.workout-comment textarea{resize:vertical}
+.voice-controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:8px 0}
+.voice-controls button{font-size:12px;padding:8px 10px}
+.voice-controls small{color:var(--muted)}
+audio{display:block;max-width:100%;height:36px;margin-top:8px}
+.voice-controls audio{width:100%}
